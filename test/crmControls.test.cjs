@@ -73,6 +73,7 @@ test("a selected lead list stays selected when Data bank is opened again", async
     "../../../../lib/adminSession": { useAdminSession: () => ({ role: "owner" }) },
     "../../../../lib/crm": crm,
     "../../../../lib/crmImport": {},
+    "../../../../lib/crmIbMenu": { useCrmIbSection: () => null },
     "../../../../components/crm/LeadDetails": LeadDetails,
     "../../../../components/crm/IbReferrals": () => null,
     "../../../../components/crm/LeadBoard": () => null,

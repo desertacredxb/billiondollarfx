@@ -33,7 +33,7 @@ function ring(context: AudioContext) {
   return () => { window.clearInterval(timer); tone.stop(); tone.disconnect(); volume.disconnect(); };
 }
 
-export default function BrowserPhone({ user, controls }: { user: string; controls: Ref<PhoneControls> }) {
+export default function BrowserPhone({ user, controls, activeCallOnly = false }: { user: string; controls: Ref<PhoneControls>; activeCallOnly?: boolean }) {
   const [connection, setConnection] = useState<"offline" | "connecting" | "ready">("offline");
   const [message, setMessage] = useState("");
   const [phase, setPhase] = useState<"idle" | "dialing" | "answered" | "ending">("idle");
@@ -254,7 +254,7 @@ export default function BrowserPhone({ user, controls }: { user: string; control
     catch { if (attempt.current === call) disconnect("Headset disconnected to end the call."); }
   }
 
-  return <section className={cardClass} aria-label="CRM headset">
+  return <section hidden={activeCallOnly && phase === "idle"} className={cardClass} aria-label="CRM headset">
     <h2 className="font-semibold">9ance headset</h2>
     <audio ref={audio} autoPlay />
     {connection === "offline" && <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void connect(); }}>

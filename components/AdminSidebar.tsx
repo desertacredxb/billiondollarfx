@@ -1,6 +1,7 @@
 "use client";
 
 import { useAdminSession } from "../lib/adminSession";
+import { ibMenu, useCrmIbSection } from "../lib/crmIbMenu";
 import { canAccessAdminPath } from "../lib/adminAccess";
 import { useEffect, useState } from "react";
 import axios from "../lib/apiClient";
@@ -26,6 +27,7 @@ import logo from "../assets/bdfx.gif";
 
 export default function AdminSidebar({ onClose }: { onClose?: () => void }) {
   const session = useAdminSession();
+  const ibSection = useCrmIbSection();
   const router = useRouter();
   const pathname = usePathname();
   const [payoutCount, setPayoutCount] = useState<number>(0);
@@ -117,7 +119,8 @@ export default function AdminSidebar({ onClose }: { onClose?: () => void }) {
             icon={Briefcase}
             pathname={pathname}
           />
-          <NavLink href="/crm" label="CRM" icon={Briefcase} pathname={pathname} />
+          {pathname === "/crm" && ibSection ? <a href="#calling" onClick={onClose} className="flex items-center gap-3 rounded-md px-4 py-2 text-sm hover:bg-[#1e293b]"><Briefcase size={18} />CRM</a> :
+            <NavLink href="/crm" label="CRM" icon={Briefcase} pathname={pathname} />}
           <NavLink href="/trading-approvals" label="KYC approvals" icon={Users} pathname={pathname} />
           <NavLink href="/portal-approvals" label="Portal approvals" icon={Users} pathname={pathname} />
           <NavLink href="/enquiries" label="Enquiries" icon={MessageSquare} pathname={pathname} />
@@ -165,6 +168,15 @@ export default function AdminSidebar({ onClose }: { onClose?: () => void }) {
           />
         </Section>
 
+        {(isCaller || session?.role === "owner") && <Section title={isCaller ? "My IB" : "Team IB"}>
+          <nav aria-label="IB menu" className="space-y-1">
+            {ibMenu.map(({ id, label }) => {
+              const active = pathname === "/crm" && ibSection === id;
+              return <a key={id} href={"/crm#" + id} onClick={onClose} aria-current={active ? "page" : undefined}
+                className={clsx("block rounded-md px-4 py-2 text-sm font-medium", active ? "bg-[#1e293b] text-[var(--primary)]" : "text-white/80 hover:bg-[#1e293b]")}>{label}</a>;
+            })}
+          </nav>
+        </Section>}
         <Section title="Administration">
           <NavLink href="/email-marketing" label="Email Marketing" icon={MessageSquare} pathname={pathname} />
           <NavLink href="/website-analytics" label="Website Analytics" icon={BarChart3} pathname={pathname} />
