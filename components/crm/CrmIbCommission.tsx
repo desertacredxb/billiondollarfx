@@ -5,7 +5,7 @@ import { buttonClass, crmApi, crmError, fieldClass, secondaryClass } from "../..
 type Receipt = { reference: string; accountNo: number; amount: number; state: "reserved" | "submitting" | "review" | "failed" | "completed" };
 type Wallet = { belongsToAgent: boolean; enabled?: boolean; balance?: number; accounts?: number[]; recent?: Receipt[] };
 
-export default function CrmIbCommission({ owner, agent, version }: { owner: boolean; agent: string; version: number }) {
+export default function CrmIbCommission({ owner, agent, version, summaryOnly = false }: { owner: boolean; agent: string; version: number; summaryOnly?: boolean }) {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [sequence, setSequence] = useState(0);
   const [account, setAccount] = useState("");
@@ -46,7 +46,13 @@ export default function CrmIbCommission({ owner, agent, version }: { owner: bool
     } catch (err) { setError(crmError(err, "Transfer not confirmed. Check the status before retrying.")); }
     finally { sending.current = false; setBusy(false); setSequence(n => n + 1); }
   }
-  if ((!wallet || (!owner && !wallet.belongsToAgent)) && !error) return null;
+  if (!wallet && !error) return <p role="status" className="my-3 text-sm text-slate-300">Loading commission…</p>;
+  if (wallet && !owner && !wallet.belongsToAgent) return <p className="my-3 text-sm text-slate-300">Commission access requires your verified IB account to be linked to this staff login.</p>;
+  if (summaryOnly && wallet) return <div className="my-4 rounded-lg border border-slate-700 bg-[#101827] p-4">
+    <h3 className="text-sm text-slate-300">{owner ? "Commission transfer access" : "Available commission"}</h3>
+    <p className="mt-2 text-xl font-semibold">{owner ? (wallet.enabled ? "Enabled" : "Disabled") : "USD " + (wallet.balance ?? 0).toFixed(2)}</p>
+    <a href="#ib-commission" className="mt-2 inline-block text-sm text-[#d6b659] underline">View commission &amp; transfers</a>
+  </div>;
   const unresolved = wallet?.recent?.some(r => r.state !== "completed" && r.state !== "failed");
   const canSubmit = !!wallet?.enabled && !!target && (wallet.balance || 0) >= 75 && !unresolved;
   return <section className="my-4 rounded-lg border border-slate-700 p-3" aria-label="IB commission">

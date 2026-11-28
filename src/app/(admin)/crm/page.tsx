@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { ibMenu, useCrmIbSection } from "../../../../lib/crmIbMenu";
 import IbReferrals from "../../../../components/crm/IbReferrals";
 import { Phone, RefreshCw, Upload } from "lucide-react";
 import api from "../../../../lib/apiClient";
@@ -97,6 +98,11 @@ export default function CrmPage() {
   const readOnly = !owner && !!session?.permissions?.includes("crm_view") && !session.permissions.includes("crm");
   const reportOnly = !owner && !readOnly && !!session?.permissions?.includes("crm_team") && !session.permissions.includes("crm");
   const team = owner || readOnly || reportOnly;
+  const requestedIbSection = useCrmIbSection();
+  const ibSection = owner || (!team && session?.permissions?.includes("crm")) ? requestedIbSection : null;
+  const [ibAgent, setIbAgent] = useState("");
+  const [ibSearch, setIbSearch] = useState("");
+  const [ibSearchInput, setIbSearchInput] = useState("");
   const canAssign = Boolean(session) && !readOnly && !reportOnly;
   const [day, setDay] = useState(dubaiDate);
   const [view, setView] = useState<View>("queue");
@@ -126,6 +132,7 @@ export default function CrmPage() {
   const [assigning, setAssigning] = useState(false);
   const headset = useRef<PhoneControls>(null);
   const detail = useRef<HTMLDivElement>(null);
+  const pageHeading = useRef<HTMLHeadingElement>(null);
   const activeLead = useRef<string | null>(null);
   const advanceAfter = useRef<string | null>(null);
   const [countsCheckedAt, setCountsCheckedAt] = useState("");
@@ -218,6 +225,10 @@ export default function CrmPage() {
     }).catch(() => { if (!controller.signal.aborted) setActionError("Your check-in could not be verified. Refresh the CRM."); });
     return () => controller.abort();
   }, [session?.role, session?.email, session?.permissions]);
+
+  useEffect(() => {
+    if (ibSection) pageHeading.current?.scrollIntoView({ block: "start" });
+  }, [ibSection]);
 
   async function assign() {
     setAssigning(true);
@@ -356,7 +367,7 @@ export default function CrmPage() {
     { id: "queue", name: "Work queue" },
     { id: "board", name: "Lead board" },
     { id: "leads", name: team ? "Data bank" : "My leads" },
-    { id: "clients", name: team ? "Clients" : "My IB & clients" },
+    { id: "clients", name: team ? "Clients" : "My clients" },
   ];
   const listTitle = view !== "leads" || leadList === "all" ? null : leadList.startsWith("outcome_")
     ? OUTCOME_LABELS[leadList.slice(8) as keyof typeof OUTCOME_LABELS] : LEAD_LISTS[leadList as keyof typeof LEAD_LISTS];
@@ -365,20 +376,39 @@ export default function CrmPage() {
     <div className="mx-auto max-w-[1450px] space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">BDFX CRM</h1>
-          <p className="mt-2 text-sm text-slate-300">{owner ? "Assign leads, monitor callbacks and track verified calling progress." : reportOnly ? "View team calling activity and overdue follow-ups." : readOnly ? "View lead lists and team calling reports." : "Work your assigned leads and see your client conversions."}</p>
+          <h1 ref={pageHeading} className="scroll-mt-20 text-3xl font-semibold tracking-tight">{ibSection ? (owner ? "Team IB" : "My IB") : "BDFX CRM"}</h1>
+          {!ibSection && <p className="mt-2 text-sm text-slate-300">{owner ? "Assign leads, monitor callbacks and track verified calling progress." : reportOnly ? "View team calling activity and overdue follow-ups." : readOnly ? "View lead lists and team calling reports." : "Work your assigned leads and see your client conversions."}</p>}
         </div>
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
+          {!team && <a href={ibSection ? "#calling" : "#ib-dashboard"} className={secondaryClass}>{ibSection ? "Back to calling" : "My IB dashboard"}</a>}
           <label className="block text-xs text-slate-300">Report date · Dubai
             <input type="date" className={fieldClass + " mt-1"} value={day} onChange={event => { if (event.target.value) setDay(event.target.value); }} />
           </label>
           <button type="button" onClick={refresh} aria-label="Refresh CRM report" className={secondaryClass}><RefreshCw size={18} /></button>
         </div>
       </header>
-      {(readError || actionError) && <p role="alert" className="rounded-lg border border-red-700/70 bg-red-950/50 p-3 text-sm text-red-200">{actionError || readError}</p>}
-      {notice && <p role="status" className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{notice}</p>}
-      {countsDelayed && (!overview || overview.day !== day) && <p role="status" className="text-sm text-amber-200">Dialer totals could not be refreshed for this date.</p>}
-      {sipUser && <BrowserPhone key={[session?.email, sipUser].join(":")} user={sipUser} controls={headset} />}
+      {!ibSection && (readError || actionError) && <p role="alert" className="rounded-lg border border-red-700/70 bg-red-950/50 p-3 text-sm text-red-200">{actionError || readError}</p>}
+      {!ibSection && notice && <p role="status" className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{notice}</p>}
+      {!ibSection && countsDelayed && (!overview || overview.day !== day) && <p role="status" className="text-sm text-amber-200">Dialer totals could not be refreshed for this date.</p>}
+      {sipUser && <BrowserPhone key={[session?.email, sipUser].join(":")} user={sipUser} controls={headset} activeCallOnly={!!ibSection} />}
+      {ibSection ? <>
+        <nav aria-label="IB dashboard sections" className="flex flex-wrap gap-2">
+          {ibMenu.map(item => <a key={item.id} href={"#" + item.id} aria-current={ibSection === item.id ? "page" : undefined}
+            className={ibSection === item.id ? buttonClass : secondaryClass}>{item.label}</a>)}
+        </nav>
+        <div className="flex flex-wrap items-end gap-3">
+          {owner && <label className="text-sm">Staff agent<select className={fieldClass + " mt-1"} value={ibAgent}
+            onChange={e => { setIbAgent(e.target.value); setIbSearch(""); setIbSearchInput(""); }}>
+            <option value="">All agents</option>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select></label>}
+          {ibSection === "ib-clients" && <form className="flex items-end gap-2" onSubmit={e => { e.preventDefault(); setIbSearch(ibSearchInput.trim()); }}>
+            <label className="text-sm">Search referred clients<input className={fieldClass + " mt-1"} value={ibSearchInput} maxLength={80}
+              onChange={e => setIbSearchInput(e.target.value)} /></label><button className={secondaryClass}>Search</button>
+          </form>}
+        </div>
+        <IbReferrals key={[session?.email, ibAgent, ibSection, ibSection === "ib-clients" ? ibSearch : "", day].join("|")}
+          section={ibSection} day={day} agent={owner ? ibAgent : ""} search={ibSection === "ib-clients" ? ibSearch : ""} owner={owner} team={team} version={version} />
+      </> : <>
       {overview && overview.day === day && <>
         <section aria-label="Calling progress" className={"grid gap-3 sm:grid-cols-2 " + (team ? "xl:grid-cols-5" : "xl:grid-cols-4")}>
           <Metric label="Unique connected customers" value={number.format(uniqueConnected) + " / " + number.format(team ? agents.length * target : target)} />
@@ -513,7 +543,7 @@ export default function CrmPage() {
           </select>}
         </div>}
         {!team && view === "queue" && !loading && !readError && leads.rows.length > 0 && !selected && <button type="button" className={buttonClass + " mt-4"} onClick={() => openLead(leads.rows[0])}>Open next lead</button>}
-        {view === "clients" && <><IbReferrals key={[session?.email, agentFilter, search, day].join("|")} day={day} agent={agentFilter} search={search} owner={owner} team={team} version={version} />
+        {view === "clients" && <>{team ? <IbReferrals key={[session?.email, agentFilter, search, day].join("|")} day={day} agent={agentFilter} search={search} owner={owner} team={team} version={version} /> : <a className={secondaryClass} href="#ib-clients">View my IB referrals</a>}
           <h2 className="text-lg font-semibold">Clients linked to CRM leads</h2></>}
         {listTitle && <h2 className="mt-4 text-base font-semibold">{listTitle}{!loading && !readError && <span className="ml-2 text-sm font-normal text-slate-300">{number.format(leads.total)} leads</span>}</h2>}
         {loading ? <p role="status" className="mt-4 text-sm text-slate-300">Loading CRM records…</p> : readError ? null :
@@ -559,6 +589,7 @@ export default function CrmPage() {
       {!team && (myDialer === "9ance" ? overview?.indiaVoiceConfigured && agents[0]?.dialerMapped : Boolean(agents[0]?.hashmiId) && dialerMode !== "unconfigured") && <DialPad dialer={myDialer} browserDial={browserDial} />}
 
       {canAssign && !owner && <CallAssistant />}
+      </>}
     </div>
   );
 }
