@@ -66,6 +66,7 @@ function AgentRow({ agent, target, editable, onSave }: { agent: Agent; target: n
     <td className="px-3 py-3 tabular-nums">{agent.overdue ?? 0}</td>
     <td className="px-3 py-3">
       <p>{agent.dialer === "9ance" ? (agent.dialerMapped ? "9ance mapped" : "9ance awaiting API setup") : (agent.dialerMapped ?? Boolean(agent.hashmiId)) ? "Dialer mapped" : "Dialer setup pending"}</p>
+      {agent.dialerMapped && agent.providerReported === false && <p className="text-xs text-amber-200">No {agent.dialer === "9ance" ? "9ance" : "Hashmi"} call starts reported for this date.</p>}
       {agent.attendance && <p className="text-xs">{agent.attendance.onDuty ? "On duty" : "Checked out"} · In {dubaiTime(agent.attendance.firstIn)}{agent.attendance.lastOut && " · Out " + dubaiTime(agent.attendance.lastOut)} · {Math.floor(agent.attendance.seconds / 3600)}h {Math.floor(agent.attendance.seconds / 60) % 60}m</p>}
       <p className="text-xs text-slate-300">{agent.lastActivityAt ? "Last CRM activity " + dubaiTime(agent.lastActivityAt) : "No CRM activity on report date"}</p>
     </td>
@@ -418,7 +419,10 @@ export default function CrmPage() {
           <Metric label={team ? "Available in data bank" : "Connected calls"} value={number.format(team ? overview.bank || 0 : agents[0]?.connected || 0)} />
         </section>
         {day === dubaiDate() && countsCheckedAt && <p className="text-xs text-slate-400">{countsDelayed ? "Call totals delayed. Last checked " : "Dialer totals checked "}{new Date(countsCheckedAt).toLocaleTimeString("en-GB", { timeZone: "Asia/Dubai" })} Dubai · Refreshes every 15 seconds</p>}
-        {!team && myDialer === "9ance" && agents.length > 0 && !verified && <p className="text-sm text-amber-200">No confirmed 9ance call report has reached this CRM for the selected day.</p>}
+        {!team && agents[0]?.dialerMapped && (agents[0].providerReported === false || (agents[0].providerReported === undefined && myDialer === "9ance" && !verified)) &&
+          <p className="text-sm text-amber-200">No {myDialer === "9ance" ? "9ance" : "Hashmi"} call starts reported for this date.</p>}
+        {team && agents.some(agent => !agent.dialerMapped || agent.providerReported === false) &&
+          <p className="text-sm text-amber-200">Totals cover confirmed pickups. Check Member status for missing dialer reports or setup.</p>}
         <p className="flex flex-wrap items-center gap-2 text-sm text-slate-300"><Phone size={16} className="text-[#d6b659]" />
           {myDialer === "9ance" ? (sipUser ? "Use the CRM headset to call your assigned leads." : "CRM headset setup pending. The owner can link your provider-issued SIP username in the team calling report.") : dialerMode === "unconfigured" ? "Hashmi connection pending API access." :
             dialerMode === "developer" ? "Hashmi developer mode is configured for call tests." : "Hashmi click-to-call is configured."}

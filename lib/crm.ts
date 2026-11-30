@@ -51,6 +51,7 @@ export type Agent = {
   indiaVoiceDeskphone?: string;
   indiaVoiceAgentNumber?: string;
   dialerMapped?: boolean;
+  providerReported?: boolean;
   uniqueConnected?: number;
   attendance?: { firstIn: string; lastOut: string | null; onDuty: boolean; seconds: number } | null;
   lastActivityAt?: string | null;
