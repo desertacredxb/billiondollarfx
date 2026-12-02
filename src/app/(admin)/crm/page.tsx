@@ -26,9 +26,7 @@ type OutcomeList = `outcome_${keyof typeof OUTCOME_LABELS}`;
 type LeadList = keyof typeof LEAD_LISTS | OutcomeList;
 type View = "queue" | "board" | "leads" | "clients";
 type ImportResult = { imported: number; duplicates: number; emailsAdded?: number; rejected: { row: number; reason: string }[] };
-type HashmiImportResult = { added: number; updated: number; existing: number; leadsAdded: number; skipped: number; rejected: { row: number; reason: string }[] };
-type ImportSummary = { leads: number; calls: number; duplicates: number; emailsAdded: number; rejected: { row: number; reason: string; area: string }[];
-  hashmi?: { updated: number; skipped: number } };
+type ImportSummary = { leads: number; calls: number; duplicates: number; emailsAdded: number; rejected: { row: number; reason: string; area: string }[] };
 const blank: LeadPage = { rows: [], total: 0, page: 1, limit: 50 };
 const number = new Intl.NumberFormat("en-GB");
 
@@ -37,20 +35,18 @@ function Metric({ label, value }: { label: string; value: string | number }) {
 }
 
 function AgentRow({ agent, target, editable, onSave }: { agent: Agent; target: number; editable: boolean; onSave: () => void }) {
-  const [provider, setProvider] = useState<"hashmi" | "9ance">(agent.dialer || "hashmi");
   const [deskphone, setDeskphone] = useState(agent.indiaVoiceDeskphone || "");
   const [extension, setExtension] = useState(agent.indiaVoiceExtension || "");
   const [sipUser, setSipUser] = useState(agent.indiaVoiceSipUser || "");
   const [agentNumber, setAgentNumber] = useState(agent.indiaVoiceAgentNumber || "");
-  const [hashmiId, setHashmiId] = useState(agent.hashmiId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function save() {
     setBusy(true);
     setError("");
     try {
-      const payload = provider === "9ance" ? { deskphone: deskphone.trim(), extension: extension.trim(), agentNumber: agentNumber.trim(), sipUser: sipUser.trim() } : { hashmiId: hashmiId.trim() };
-      await api.patch(crmApi + "/team/" + agent.id + "/" + provider, payload);
+      const payload = { deskphone: deskphone.trim(), extension: extension.trim(), agentNumber: agentNumber.trim(), sipUser: sipUser.trim() };
+      await api.patch(crmApi + "/team/" + agent.id + "/9ance", payload);
       onSave();
     } catch (error) { setError(crmError(error, "Mapping could not be saved.")); }
     finally { setBusy(false); }
@@ -65,28 +61,18 @@ function AgentRow({ agent, target, editable, onSave }: { agent: Agent; target: n
     <td className="px-3 py-3 tabular-nums">{Math.floor(agent.talkSeconds / 60)}m {agent.talkSeconds % 60}s</td>
     <td className="px-3 py-3 tabular-nums">{agent.overdue ?? 0}</td>
     <td className="px-3 py-3">
-      <p>{agent.dialer === "9ance" ? (agent.dialerMapped ? "9ance mapped" : "9ance awaiting API setup") : (agent.dialerMapped ?? Boolean(agent.hashmiId)) ? "Dialer mapped" : "Dialer setup pending"}</p>
-      {agent.dialerMapped && agent.providerReported === false && <p className="text-xs text-amber-200">No {agent.dialer === "9ance" ? "9ance" : "Hashmi"} call starts reported for this date.</p>}
+      <p>{agent.dialerMapped ? "9ance linked" : agent.indiaVoiceDeskphone && agent.indiaVoiceAgentNumber ? "9ance service unavailable" : "9ance line pending"}</p>
+      {agent.dialerMapped && agent.providerReported === false && <p className="text-xs text-amber-200">No 9ance call starts reported for this date.</p>}
       {agent.attendance && <p className="text-xs">{agent.attendance.onDuty ? "On duty" : "Checked out"} · In {dubaiTime(agent.attendance.firstIn)}{agent.attendance.lastOut && " · Out " + dubaiTime(agent.attendance.lastOut)} · {Math.floor(agent.attendance.seconds / 3600)}h {Math.floor(agent.attendance.seconds / 60) % 60}m</p>}
       <p className="text-xs text-slate-300">{agent.lastActivityAt ? "Last CRM activity " + dubaiTime(agent.lastActivityAt) : "No CRM activity on report date"}</p>
     </td>
     {editable && <td className="min-w-52 px-3 py-3">
       <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void save(); }}>
-        <select className={fieldClass} aria-label={"Dialer for " + agent.name} value={provider} disabled={busy}
-          onChange={event => { setProvider(event.target.value === "9ance" ? "9ance" : "hashmi"); setError(""); }}>
-          <option value="hashmi" disabled={Boolean(agent.indiaVoiceDeskphone)}>Hashmi</option>
-          <option value="9ance" disabled={Boolean(agent.hashmiId)}>9ance</option>
-        </select>
-        {provider === "9ance" ? <>
           <label className="text-xs">Provider deskphone<input className={fieldClass} maxLength={17} value={deskphone} onChange={event => setDeskphone(event.target.value)} /></label>
           <label className="text-xs">Provider extension<input className={fieldClass} maxLength={17} value={extension} onChange={event => setExtension(event.target.value)} /></label>
           <label className="text-xs">SIP username for CRM headset<input className={fieldClass} maxLength={80} value={sipUser} onChange={event => setSipUser(event.target.value)} /></label>
           <label className="text-xs">Agent number with country code<input className={fieldClass} type="tel" maxLength={24} value={agentNumber} onChange={event => setAgentNumber(event.target.value)} /></label>
-        </> :
-        <input className={fieldClass + " min-w-24"} inputMode="numeric" aria-label={"Hashmi ID for " + agent.name} value={hashmiId} onChange={event => { setHashmiId(event.target.value); setError(""); }} />}
-        <button type="submit" className={secondaryClass} disabled={busy || (provider === "9ance"
-          ? deskphone.trim() === (agent.indiaVoiceDeskphone || "") && agentNumber.trim() === (agent.indiaVoiceAgentNumber || "") && sipUser.trim() === (agent.indiaVoiceSipUser || "") && extension.trim() === (agent.indiaVoiceExtension || "")
-          : hashmiId.trim() === agent.hashmiId)}>Save</button>
+        <button type="submit" className={secondaryClass} disabled={busy || (deskphone.trim() === (agent.indiaVoiceDeskphone || "") && agentNumber.trim() === (agent.indiaVoiceAgentNumber || "") && sipUser.trim() === (agent.indiaVoiceSipUser || "") && extension.trim() === (agent.indiaVoiceExtension || ""))}>Save</button>
       </form>
       {error && <p role="alert" className="mt-1 text-xs text-red-300">{error}</p>}
     </td>}
@@ -281,24 +267,6 @@ export default function CrmPage() {
         setFile(null);
         return;
       }
-      if (rows.hashmi.length) {
-        summary.hashmi = { updated: 0, skipped: 0 };
-        for (const batch of importBatches(rows.hashmi)) {
-          const { data } = await api.post<HashmiImportResult>(crmApi + "/import/hashmi", { rows: batch });
-          summary.leads += data.leadsAdded;
-          summary.calls += data.added;
-          summary.duplicates += data.existing;
-          summary.hashmi.updated += data.updated;
-          summary.hashmi.skipped += data.skipped;
-          summary.rejected.push(...data.rejected.map(row => ({ ...row, area: "Hashmi" })));
-          processed += batch.length;
-          setImportProgress(number.format(processed) + " of " + number.format(rows.hashmi.length) + " Hashmi rows checked");
-        }
-        setImportResult(summary);
-        setNotice("Hashmi history imported.");
-        setFile(null);
-        return;
-      }
       const total = rows.leads.length + rows.outcomes.length;
       for (const [area, field, endpoint, group] of [
         ["Leads", "leads", "/import", rows.leads],
@@ -342,11 +310,9 @@ export default function CrmPage() {
   const ready = agents.reduce((sum, agent) => sum + agent.ready, 0);
   const logged = agents.reduce((sum, agent) => sum + agent.logged, 0);
   const agentNames = new Map(agents.map(agent => [agent.id, agent.name]));
-  const dialerMode = overview?.dialerMode || "unconfigured";
-  const myDialer = !team && agents[0]?.dialer === "9ance" ? "9ance" : "hashmi";
-  const sipUser = myDialer === "9ance" && canAssign && session ? agents[0]?.indiaVoiceSipUser : undefined;
-  const browserDial: BrowserDial | undefined = myDialer === "9ance" ? async target => {
-    if (!sipUser) throw new Error("The owner must link your 9ance SIP username in CRM before you can connect your headset.");
+  const hasLine = !team && agents[0]?.dialer === "9ance" && agents[0]?.dialerMapped && overview?.indiaVoiceConfigured;
+  const sipUser = hasLine && canAssign ? agents[0]?.indiaVoiceSipUser : undefined;
+  const browserDial: BrowserDial | undefined = sipUser ? async target => {
     if (!headset.current) throw new Error("The CRM headset is loading.");
     await headset.current.dial(target);
   } : undefined;
@@ -356,6 +322,13 @@ export default function CrmPage() {
     setLeadList(list);
     setPage(1);
     openLead(null);
+  }
+  function openDataBank(list: "all" | "unassigned") {
+    setSearch("");
+    setSearchInput("");
+    setAgentFilter("");
+    changeView("leads", list);
+    document.getElementById("crm-records")?.scrollIntoView({ block: "start" });
   }
   function showBoard(layout: "board" | "board_list", stage: BoardStage | "" = "") {
     if (layout !== boardLayout || stage !== boardStage || page !== 1) setLoading(true);
@@ -411,27 +384,34 @@ export default function CrmPage() {
           section={ibSection} day={day} agent={owner ? ibAgent : ""} search={ibSection === "ib-clients" ? ibSearch : ""} owner={owner} team={team} version={version} />
       </> : <>
       {overview && overview.day === day && <>
-        <section aria-label="Calling progress" className={"grid gap-3 sm:grid-cols-2 " + (team ? "xl:grid-cols-5" : "xl:grid-cols-4")}>
+        <section aria-label="Calling progress" className={"grid gap-3 sm:grid-cols-2 " + "xl:grid-cols-4"}>
           <Metric label="Unique connected customers" value={number.format(uniqueConnected) + " / " + number.format(team ? agents.length * target : target)} />
           <Metric label="Ready leads and callbacks" value={number.format(ready)} />
           <Metric label="Outcomes logged" value={number.format(logged)} />
           {team && <Metric label="Connected calls" value={number.format(agents.reduce((sum, agent) => sum + agent.connected, 0))} />}
-          <Metric label={team ? "Available in data bank" : "Connected calls"} value={number.format(team ? overview.bank || 0 : agents[0]?.connected || 0)} />
+          {!team && <Metric label="Connected calls" value={number.format(agents[0]?.connected || 0)} />}
         </section>
+        {team && <section className={cardClass} aria-labelledby="data-bank-stock">
+          <h2 className="text-lg font-semibold" id="data-bank-stock">Current Data Bank</h2>
+          <p className="mt-1 text-sm text-slate-400">Current stock across all dates.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {([["all", "Total leads", overview.dataBank?.total], ["unassigned", "Available to assign", overview.dataBank?.available]] as const).map(([list, label, count]) =>
+              <div key={list} className="rounded-lg border border-slate-700 p-3">
+                <p className="text-sm text-slate-300">{label}</p>
+                <p className="text-2xl font-semibold tabular-nums">{typeof count === "number" ? number.format(count) : "—"}</p>
+                {!reportOnly && <button type="button" className="mt-1 text-sm text-amber-200 underline" onClick={() => openDataBank(list)}>{list === "all" ? "View all leads" : "View available leads"}</button>}
+              </div>)}
+          </div>
+          {overview.dataBank && <p className="mt-2 text-sm text-slate-400">Available for automatic distribution: {number.format(overview.dataBank.autoAvailable)}. Reserved for manual distribution: {number.format(overview.dataBank.available - overview.dataBank.autoAvailable)}.</p>}
+        </section>}
         {day === dubaiDate() && countsCheckedAt && <p className="text-xs text-slate-400">{countsDelayed ? "Call totals delayed. Last checked " : "Dialer totals checked "}{new Date(countsCheckedAt).toLocaleTimeString("en-GB", { timeZone: "Asia/Dubai" })} Dubai · Refreshes every 15 seconds</p>}
-        {!team && agents[0]?.dialerMapped && (agents[0].providerReported === false || (agents[0].providerReported === undefined && myDialer === "9ance" && !verified)) &&
-          <p className="text-sm text-amber-200">No {myDialer === "9ance" ? "9ance" : "Hashmi"} call starts reported for this date.</p>}
+        {!team && agents[0]?.dialerMapped && (agents[0].providerReported === false || (agents[0].providerReported === undefined && !verified)) &&
+          <p className="text-sm text-amber-200">No 9ance call starts reported for this date.</p>}
         {team && agents.some(agent => !agent.dialerMapped || agent.providerReported === false) &&
           <p className="text-sm text-amber-200">Totals cover confirmed pickups. Check Member status for missing dialer reports or setup.</p>}
         <p className="flex flex-wrap items-center gap-2 text-sm text-slate-300"><Phone size={16} className="text-[#d6b659]" />
-          {myDialer === "9ance" ? (sipUser ? "Use the CRM headset to call your assigned leads." : "CRM headset setup pending. The owner can link your provider-issued SIP username in the team calling report.") : dialerMode === "unconfigured" ? "Hashmi connection pending API access." :
-            dialerMode === "developer" ? "Hashmi developer mode is configured for call tests." : "Hashmi click-to-call is configured."}
-          {myDialer === "hashmi" && overview.reportEnabled && " Hashmi report webhook configured."}
-          {!team && !agents[0]?.dialerMapped && " Ask the owner to check your dialer mapping."}
-          {!team && myDialer === "hashmi" && dialerMode === "unconfigured" && (
-            <a className="text-[#e0bf65] underline underline-offset-4" href="https://cloud.hashmiinfonet.net/user/telephony/agent"
-              target="_blank" rel="noreferrer">Open Hashmi dialer</a>
-          )}
+          {team ? "Staff calling uses 9ance." : sipUser ? "Call your assigned leads with the CRM headset." :
+            !overview.indiaVoiceConfigured ? "9ance service unavailable." : hasLine ? "9ance headset setup pending." : "9ance line pending."}
         </p>
         {!verified && logged > 0 && <p className="text-sm text-amber-200">CRM outcomes are logged. No provider-confirmed calls for this report yet.</p>}
       </>}
@@ -445,7 +425,7 @@ export default function CrmPage() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h2 id="crm-import" className="text-lg font-semibold">Upload leads and call history</h2>
-              <p className="mt-1 text-sm text-slate-300">Upload leads or call history as Excel or CSV. A Hashmi report CSV updates verified calls and adds missing numbers to Data Bank.</p>
+              <p className="mt-1 text-sm text-slate-300">Upload leads or call history as Excel or CSV.</p>
               {Boolean(overview?.pending) && <p className="mt-2 text-sm text-amber-200">{number.format(overview?.pending || 0)} leads are waiting for a matching CRM caller with a configured dialer.</p>}
             </div>
             <button type="button" className={secondaryClass} onClick={assign} disabled={assigning || importing}>{assigning ? "Assigning…" : "Distribute available leads"}</button>
@@ -461,8 +441,7 @@ export default function CrmPage() {
           </form>
           {importProgress && <p role="status" className="mt-3 text-sm text-slate-300">{importProgress}</p>}
           {importResult && <div className="mt-3 text-sm">
-            {importResult.hashmi ? <p>{number.format(importResult.leads)} leads added · {number.format(importResult.calls)} Hashmi calls added · {number.format(importResult.hashmi.updated)} calls updated · {number.format(importResult.duplicates)} already current · {number.format(importResult.hashmi.skipped)} other call types skipped · {number.format(importResult.rejected.length)} rows to review</p> :
-              <p>{number.format(importResult.leads)} leads added · {number.format(importResult.emailsAdded)} missing emails filled · {number.format(importResult.calls)} call outcomes added · {number.format(importResult.duplicates)} duplicates · {number.format(importResult.rejected.length)} rows to review</p>}
+            <p>{number.format(importResult.leads)} leads added · {number.format(importResult.emailsAdded)} missing emails filled · {number.format(importResult.calls)} call outcomes added · {number.format(importResult.duplicates)} duplicates · {number.format(importResult.rejected.length)} rows to review</p>
             {importResult.rejected.length > 0 && <ul className="mt-2 space-y-1 text-amber-200">
               {importResult.rejected.slice(0, 10).map((item, index) => <li key={item.row + "-" + index}>{item.area} row {item.row} · {item.reason}</li>)}
             </ul>}
@@ -478,7 +457,7 @@ export default function CrmPage() {
         {agents.length ? <div className="mt-4 overflow-x-auto">
           <table className="w-full whitespace-nowrap text-left text-sm">
             <thead className="text-xs text-slate-300"><tr>{["Agent", "Ready", "Logged", "Unique pickups", "Pickups left", "Connected calls", "Talk time", "Overdue now", "Member status", ...(owner ? ["Agent dialer"] : [])].map(label => <th scope="col" className="px-3 py-2" key={label}>{label}</th>)}</tr></thead>
-            <tbody>{agents.map(agent => <AgentRow key={[agent.id, agent.hashmiId, agent.indiaVoiceDeskphone, agent.indiaVoiceAgentNumber, agent.indiaVoiceSipUser, agent.indiaVoiceExtension].join(":")} agent={agent} target={target} editable={owner} onSave={refresh} />)}</tbody>
+            <tbody>{agents.map(agent => <AgentRow key={[agent.id, agent.indiaVoiceDeskphone, agent.indiaVoiceAgentNumber, agent.indiaVoiceSipUser, agent.indiaVoiceExtension].join(":")} agent={agent} target={target} editable={owner} onSave={refresh} />)}</tbody>
           </table>
         </div> : <p className="mt-3 text-sm text-slate-300">Enable CRM-only access in Staff Users to start assigning leads.</p>}
       </section>}
@@ -488,7 +467,7 @@ export default function CrmPage() {
       {owner && <LeadDistribution agents={agents} version={version} onSave={refresh} />}
       {canAssign && !owner && <WorkConnections owner={false} />}
       <div ref={detail}>
-        {selected && <LeadDetails key={selected.id} lead={selected} owner={owner} agents={agents} readOnly={readOnly} mode={dialerMode} dialer={myDialer} browserDial={browserDial} allowNext={!team && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
+        {selected && <LeadDetails key={selected.id} lead={selected} owner={owner} agents={agents} readOnly={readOnly} browserDial={browserDial} allowNext={!team && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
           setSelected(current => current?.id === selected.id ? { ...current, ...fields } : current);
           refresh();
         }} onSaved={(next, outcome, replacement) => {
@@ -503,7 +482,7 @@ export default function CrmPage() {
           refresh();
         }} />}
       </div>
-      {!reportOnly && <section className={cardClass} aria-label="CRM records">
+      {!reportOnly && <section id="crm-records" className={cardClass} aria-label="CRM records">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <nav className="flex flex-wrap items-end gap-2" aria-label="CRM views">
             {views.map(item => <button key={item.id} type="button" aria-pressed={view === item.id} className={view === item.id ? buttonClass : secondaryClass}
@@ -590,7 +569,7 @@ export default function CrmPage() {
           <p>{number.format(leads.total)} records · Page {leads.page} of {Math.max(1, Math.ceil(leads.total / leads.limit))}</p>
         </nav>}
       </section>}
-      {!team && (myDialer === "9ance" ? overview?.indiaVoiceConfigured && agents[0]?.dialerMapped : Boolean(agents[0]?.hashmiId) && dialerMode !== "unconfigured") && <DialPad dialer={myDialer} browserDial={browserDial} />}
+      {browserDial && <DialPad browserDial={browserDial} />}
 
       {canAssign && !owner && <CallAssistant />}
       </>}

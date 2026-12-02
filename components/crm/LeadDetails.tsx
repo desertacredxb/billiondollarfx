@@ -4,19 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { MessageCircle, Phone, Send, X } from "lucide-react";
 import WorkChat from "./WorkChat";
 import api from "../../lib/apiClient";
-import { buttonClass, cardClass, crmApi, crmError, dubaiTime, fieldClass, dialMessage, leadChatLinks, OUTCOME_LABELS, secondaryClass, type Agent, type BrowserDial, type DialResponse, type Lead, type Replacement, type Overview } from "../../lib/crm";
+import { buttonClass, cardClass, crmApi, crmError, dubaiTime, fieldClass, leadChatLinks, OUTCOME_LABELS, secondaryClass, type Agent, type BrowserDial, type Lead, type Replacement } from "../../lib/crm";
 
 type Outcome = keyof typeof OUTCOME_LABELS;
 type Activity = { _id: string; kind: "outcome" | "hashmi" | "indiavoice"; occurredAt: string; outcome?: Outcome; note?: string; attempted?: boolean;
   followUpAt?: string; connected?: boolean; talkSeconds?: number; hashmiExportStatus?: string };
 const closedOutcomes = new Set<Outcome>(["wrong_number", "number_not_in_use", "not_interested", "do_not_call"]);
 
-export default function LeadDetails({ lead, owner, readOnly = false, mode, dialer = "hashmi", browserDial, agents = [], onClose, onChange, onSaved, allowNext = false }: {
+export default function LeadDetails({ lead, owner, readOnly = false, browserDial, agents = [], onClose, onChange, onSaved, allowNext = false }: {
   lead: Lead;
   owner: boolean;
   readOnly?: boolean;
-  mode: Overview["dialerMode"];
-  dialer?: "hashmi" | "9ance";
   browserDial?: BrowserDial;
   agents?: Agent[];
   onClose: () => void;
@@ -41,7 +39,6 @@ export default function LeadDetails({ lead, owner, readOnly = false, mode, diale
   const [historyError, setHistoryError] = useState("");
   const [busy, setBusy] = useState(false);
   const [outcomeRequest, setOutcomeRequest] = useState<{ key: string; payload: string }>();
-  const [dialRequestId, setDialRequestId] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState("");
   const [editingEmail, setEditingEmail] = useState(false);
@@ -141,20 +138,12 @@ export default function LeadDetails({ lead, owner, readOnly = false, mode, diale
   }
 
   async function dial() {
-    const key = dialRequestId || crypto.randomUUID();
-    setDialRequestId(key);
+    if (!browserDial) return;
     setBusy(true);
     setError("");
     setResult("");
     try {
-      if (browserDial) { await browserDial({ leadId: lead.id }); return; }
-      const response = await api.post<DialResponse>(
-        crmApi + "/leads/" + lead.id + "/dial", { requestId: key },
-      );
-      const { data } = response;
-      if (data.state === "accepted") setResult(dialMessage(data));
-      else setError(dialMessage(data));
-      if (data.state === "accepted" || data.state === "rejected") setDialRequestId("");
+      await browserDial({ leadId: lead.id });
     } catch (error) { setError(crmError(error, "Check your dialer for the current request.")); }
     finally { setBusy(false); }
   }
@@ -220,9 +209,9 @@ export default function LeadDetails({ lead, owner, readOnly = false, mode, diale
         <div className="mt-5 space-y-4">
           {canContact && <div>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={dial} disabled={busy} className={buttonClass + " inline-flex items-center gap-2"}>
-                <Phone size={16} /> {browserDial ? "Call from CRM" : dialer === "9ance" ? "Call via 9ance" : mode === "developer" ? "Test Hashmi" : "Call via Hashmi"}
-              </button>
+              {browserDial && <button type="button" onClick={dial} disabled={busy} className={buttonClass + " inline-flex items-center gap-2"}>
+                <Phone size={16} /> Call from CRM
+              </button>}
               <button type="button" className={secondaryClass + " inline-flex items-center gap-2"} aria-controls="crm-client-chat" onClick={() => {
                 setChat("telegram");
                 chatPanel.current?.scrollIntoView({ block: "nearest" });
