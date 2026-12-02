@@ -75,6 +75,7 @@ test("a selected lead list stays selected when Data bank is opened again", async
     "../../../../lib/crmImport": {},
     "../../../../lib/crmIbMenu": { useCrmIbSection: () => null },
     "../../../../components/crm/LeadDetails": LeadDetails,
+    "../../../../components/crm/DataBankRemarks": () => null,
     "../../../../components/crm/IbReferrals": () => null,
     "../../../../components/crm/LeadBoard": () => null,
     "../../../../components/crm/CallPay": () => null,
@@ -109,6 +110,30 @@ test("a selected lead list stays selected when Data bank is opened again", async
   render();
   await loadRows();
   assert.deepEqual(requests, [["follow_ups", 1], ["follow_ups", 2], ["follow_ups", 3], ["follow_ups", 1], ["leads", 1]]);
+});
+
+test("each latest remark opens its matching lead list and report-only users see counts", () => {
+  const Remarks = load("../components/crm/DataBankRemarks.tsx", { "../../lib/crm": crm }).default;
+  const remarks = Object.fromEntries(Object.keys(crm.OUTCOME_LABELS).map(outcome => [outcome, 0]));
+  const stock = { remarks: { ...remarks, no_answer: 12, qualified: 8, account_registered: 3 }, websiteRegistrations: 5, withoutRemark: 80 };
+  for (const [list, label, count] of [
+    ...Object.entries(crm.OUTCOME_LABELS).map(([key, label]) => ["outcome_" + key, label, stock.remarks[key]]),
+    ["registrations", "Registered on BDFX website", 5], ["without_remark", "No remark yet", 80],
+  ]) {
+    let selected;
+    const tree = Remarks({ stock, onOpen: value => { selected = value; } });
+    const button = find(tree, node => node.type === "button" && node.key === list);
+    assert.ok(button);
+    const markup = renderToStaticMarkup(button);
+    assert.ok(markup.includes(label));
+    assert.match(markup, new RegExp(">" + count + "</strong>"));
+    button.props.onClick();
+    assert.equal(selected, list);
+  }
+  const summary = renderToStaticMarkup(React.createElement(Remarks, { stock }));
+  assert.doesNotMatch(summary, /<button/);
+  assert.match(summary, /Account registered/);
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(Remarks, { onOpen() {} })), /<button|>0</);
 });
 
 test("calling stays unavailable until the mapped CRM headset is available", () => {
