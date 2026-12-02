@@ -15,6 +15,7 @@ export const OUTCOME_LABELS = {
   connected: "Connected",
   not_interested: "Not interested",
   qualified: "Interested",
+  account_registered: "Account registered",
   do_not_call: "Do not call back",
 };
 export const STATUS_LABELS: Record<string, string> = {
@@ -27,6 +28,7 @@ export const STATUS_LABELS: Record<string, string> = {
 
 export const LEAD_LISTS = {
   unassigned: "Available for assignment",
+  without_remark: "No remark yet",
   awaiting_outcome: "Attempted · outcome pending",
   registrations: "Website registrations",
   follow_ups: "Follow-ups",
@@ -66,7 +68,14 @@ export type Overview = {
   day: string;
   target: number;
   owner: boolean;
-  dataBank?: { total: number; available: number; autoAvailable: number } | null;
+  dataBank?: {
+    total: number;
+    available: number;
+    autoAvailable: number;
+    remarks?: Record<keyof typeof OUTCOME_LABELS, number>;
+    withoutRemark?: number;
+    websiteRegistrations?: number;
+  } | null;
   pending: number | null;
   agents: Agent[];
   indiaVoiceConfigured?: boolean;

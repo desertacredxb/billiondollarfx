@@ -7,6 +7,7 @@ import IbReferrals from "../../../../components/crm/IbReferrals";
 import { Phone, RefreshCw, Upload } from "lucide-react";
 import api from "../../../../lib/apiClient";
 import { useAdminSession } from "../../../../lib/adminSession";
+import DataBankRemarks from "../../../../components/crm/DataBankRemarks";
 import LeadDetails from "../../../../components/crm/LeadDetails";
 import LeadBoard from "../../../../components/crm/LeadBoard";
 import CallPay from "../../../../components/crm/CallPay";
@@ -323,7 +324,7 @@ export default function CrmPage() {
     setPage(1);
     openLead(null);
   }
-  function openDataBank(list: "all" | "unassigned") {
+  function openDataBank(list: LeadList | "all") {
     setSearch("");
     setSearchInput("");
     setAgentFilter("");
@@ -403,6 +404,7 @@ export default function CrmPage() {
               </div>)}
           </div>
           {overview.dataBank && <p className="mt-2 text-sm text-slate-400">Available for automatic distribution: {number.format(overview.dataBank.autoAvailable)}. Reserved for manual distribution: {number.format(overview.dataBank.available - overview.dataBank.autoAvailable)}.</p>}
+          <DataBankRemarks stock={overview.dataBank} onOpen={reportOnly ? undefined : openDataBank} />
         </section>}
         {day === dubaiDate() && countsCheckedAt && <p className="text-xs text-slate-400">{countsDelayed ? "Call totals delayed. Last checked " : "Dialer totals checked "}{new Date(countsCheckedAt).toLocaleTimeString("en-GB", { timeZone: "Asia/Dubai" })} Dubai · Refreshes every 15 seconds</p>}
         {!team && agents[0]?.dialerMapped && (agents[0].providerReported === false || (agents[0].providerReported === undefined && !verified)) &&
