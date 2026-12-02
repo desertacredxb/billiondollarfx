@@ -111,13 +111,14 @@ test("a selected lead list stays selected when Data bank is opened again", async
   assert.deepEqual(requests, [["follow_ups", 1], ["follow_ups", 2], ["follow_ups", 3], ["follow_ups", 1], ["leads", 1]]);
 });
 
-test("the caller sees the dial action for an open lead before the dialer overview is loaded", () => {
-  const view = (record, owner = false) => renderToStaticMarkup(React.createElement(LeadDetails, {
-    lead: record, owner, mode: "unconfigured", onClose() {}, onChange() {},
+test("calling stays unavailable until the mapped CRM headset is available", () => {
+  const view = (record, props) => renderToStaticMarkup(React.createElement(LeadDetails, {
+    lead: record, owner: false, onClose() {}, onChange() {}, ...props,
   }));
-  assert.match(view(lead), /Call via Hashmi/);
-  assert.doesNotMatch(view(lead, true), /Call via Hashmi/);
-  assert.doesNotMatch(view({ ...lead, status: "closed" }), /Call via Hashmi/);
+  assert.doesNotMatch(view(lead), /Call from CRM/);
+  assert.match(view(lead, { browserDial() {} }), /Call from CRM/);
+  assert.doesNotMatch(view(lead, { owner: true, browserDial() {} }), /Call from CRM/);
+  assert.doesNotMatch(view({ ...lead, status: "closed" }, { browserDial() {} }), /Call from CRM/);
 });
 
 test("eligible callers can open both apps from a no-answer lead using its international number", () => {
@@ -143,12 +144,11 @@ test("eligible callers can open both apps from a no-answer lead using its intern
 
 test("9ance agents see their dialer on an assigned lead and cannot call an opted-out lead", () => {
   const view = record => renderToStaticMarkup(React.createElement(LeadDetails, {
-    lead: record, owner: false, dialer: "9ance", mode: "live", onClose() {}, onChange() {},
+    lead: record, owner: false, browserDial() {}, onClose() {}, onChange() {},
   }));
-  assert.match(view(lead), /Call via 9ance/);
+  assert.match(view(lead), /Call from CRM/);
   assert.doesNotMatch(view(lead), /Call via Hashmi/);
-  assert.doesNotMatch(view({ ...lead, outcome: "do_not_call" }), /Call via 9ance/);
-  assert.match(crm.dialMessage({ provider: "9ance", state: "unconfirmed", mode: "live" }), /not been confirmed/);
+  assert.doesNotMatch(view({ ...lead, outcome: "do_not_call" }), /Call from CRM/);
 });
 
 test("agents have the requested call outcomes, in-CRM Telegram and standalone reminders on an open lead", () => {

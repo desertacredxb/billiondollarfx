@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import api from "../../lib/apiClient";
 import { cardClass, crmApi, crmError, dubaiTime, secondaryClass } from "../../lib/crm";
 
-const channels = { hashmi: "Hashmi", "9ance": "9ance", telegram: "Telegram", whatsapp: "WhatsApp" } as const;
+const channels = { "9ance": "9ance", telegram: "Telegram", whatsapp: "WhatsApp" } as const;
 type Channel = keyof typeof channels;
 type Member = { id: string; name: string; status: string };
 type Entry = { id: string; label: string; at: string; connected?: boolean; talkSeconds?: number; playable?: boolean };
@@ -75,7 +75,7 @@ function Recording({ path }: { path: string }) {
 
 function Activity({ channel, member, day }: { channel: Channel; member: Member; day: string }) {
   const [page, setPage] = useState(1), [selected, select] = useState("");
-  const dialer = channel === "hashmi" || channel === "9ance";
+  const dialer = channel === "9ance";
   const path = base + channel + "/" + member.id;
   const { data, error } = useData<Page<Entry>>(path + "?page=" + page + (dialer ? "&day=" + day : ""));
   return <section className="mt-4 space-y-2" aria-label={member.name + " activity"}>
@@ -108,40 +108,11 @@ function Team({ channel, day }: { channel: Channel; day: string }) {
   </div>;
 }
 
-type LiveStats = { onCall: number; ringing: number; signedIn: number; onBreak: number; checkedAt: string };
-
-function DialerDashboard({ channel }: { channel: "hashmi" | "9ance" }) {
-  const [stats, setStats] = useState<LiveStats | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (channel !== "hashmi") return;
-    const ctl = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      try {
-        const result = await api.get<LiveStats>(base + "hashmi/live-status", { signal: ctl.signal, timeout: 12000 });
-        if (!ctl.signal.aborted) { setStats(result.data); setFailed(false); }
-      } catch {
-        if (!ctl.signal.aborted) { setStats(null); setFailed(true); }
-      } finally {
-        if (!ctl.signal.aborted) timer = setTimeout(refresh, 15000);
-      }
-    }
-    void refresh();
-    return () => { ctl.abort(); clearTimeout(timer); };
-  }, [channel]);
-  const hashmi = channel === "hashmi";
-  const dashboard = hashmi ? "https://cloud.hashmiinfonet.net/user/telephony/0/dashboard" : "https://indiavoice.rpdigitalphone.com/admin/live-call";
-  const reports = hashmi ? "https://cloud.hashmiinfonet.net/user/telephony/0/callLog/listCallLogs" : "https://indiavoice.rpdigitalphone.com/admin/call-metrics";
-  return <section className="my-4 space-y-2" aria-label="Dialer live status">
-    {hashmi && (stats ? <div><p>Hashmi agents on calls: <strong>{stats.onCall}</strong> · Ringing: {stats.ringing} · Logged in: {stats.signedIn} · On break: {stats.onBreak}</p>
-      <small>Updated {dubaiTime(stats.checkedAt)} Dubai</small></div> : <p>{failed ? "Hashmi live status unavailable." : "Loading Hashmi live status…"}</p>)}
-    <div className="flex flex-wrap gap-3">
-      <a className={secondaryClass} href={dashboard} target="_blank" rel="noopener noreferrer">{hashmi ? "Hashmi dashboard" : "9ance live calls and queue"}</a>
-      <a className={secondaryClass} href={reports} target="_blank" rel="noopener noreferrer">{channels[channel]} call reports</a>
-      {hashmi && <a className={secondaryClass} href="https://cloud.hashmiinfonet.net/user/telephony/0/agent/agentLiveAction" target="_blank" rel="noopener noreferrer">Hashmi agent activity</a>}
-    </div>
-  </section>;
+function DialerDashboard() {
+  return <div className="my-4 flex flex-wrap gap-3">
+    <a className={secondaryClass} href="https://indiavoice.rpdigitalphone.com/admin/live-call" target="_blank" rel="noopener noreferrer">9ance live calls and queue</a>
+    <a className={secondaryClass} href="https://indiavoice.rpdigitalphone.com/admin/call-metrics" target="_blank" rel="noopener noreferrer">9ance call reports</a>
+  </div>;
 }
 
 export default function OwnerChannels({ day, refresh = 0 }: { day: string; refresh?: number }) {
@@ -151,7 +122,7 @@ export default function OwnerChannels({ day, refresh = 0 }: { day: string; refre
     <div className="flex flex-wrap gap-2">{(Object.keys(channels) as Channel[]).map(key =>
       <button key={key} aria-pressed={channel === key} className={secondaryClass + (channel === key ? " border-amber-400" : "")}
         onClick={() => select(key)}>{channels[key]}</button>)}</div>
-    {(channel === "hashmi" || channel === "9ance") && <DialerDashboard key={channel} channel={channel} />}
+    {channel === "9ance" && <DialerDashboard />}
     <ReportRefresh.Provider value={refresh}>{channel && <Team key={channel} channel={channel} day={day} />}</ReportRefresh.Provider>
   </section>;
 }

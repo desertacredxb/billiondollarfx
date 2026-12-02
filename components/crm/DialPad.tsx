@@ -2,35 +2,23 @@
 
 import { useState } from "react";
 import { Phone } from "lucide-react";
-import api from "../../lib/apiClient";
-import { buttonClass, cardClass, crmApi, crmError, fieldClass, dialMessage, secondaryClass, type BrowserDial, type DialResponse } from "../../lib/crm";
+import { buttonClass, cardClass, crmError, fieldClass, secondaryClass, type BrowserDial } from "../../lib/crm";
 
-export default function DialPad({ dialer, browserDial }: { dialer?: "hashmi" | "9ance"; browserDial?: BrowserDial }) {
+export default function DialPad({ browserDial }: { browserDial: BrowserDial }) {
   const [phone, setPhone] = useState("");
-  const [requestId, setRequestId] = useState("");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState("");
   const [error, setError] = useState("");
 
   function changePhone(value: string) {
     setPhone(value.slice(0, 40));
-    setRequestId("");
-    setResult("");
     setError("");
   }
 
   async function dial() {
-    const key = requestId || crypto.randomUUID();
-    setRequestId(key);
     setBusy(true);
     setError("");
-    setResult("");
     try {
-      if (browserDial) { await browserDial({ phone: phone.trim() }); return; }
-      const { data } = await api.post<DialResponse>(crmApi + "/dial-by-number", { phone: phone.trim(), requestId: key });
-      if (data.state === "accepted") setResult(dialMessage(data));
-      else setError(dialMessage(data));
-      if (data.state === "accepted" || data.state === "rejected") setRequestId("");
+      await browserDial({ phone: phone.trim() });
     } catch (error) { setError(crmError(error, "The call request could not be confirmed.")); }
     finally { setBusy(false); }
   }
@@ -46,9 +34,8 @@ export default function DialPad({ dialer, browserDial }: { dialer?: "hashmi" | "
           <button key={key} type="button" className={secondaryClass} disabled={busy} onClick={() => changePhone(key === "Backspace" ? phone.slice(0, -1) : phone + key)}>{key}</button>)}
       </div>
       <button type="submit" className={buttonClass + " inline-flex items-center gap-2"} disabled={busy || !phone.trim()}>
-        <Phone size={16} /> {busy ? "Requesting call…" : browserDial ? "Call from CRM" : dialer === "9ance" ? "Call via 9ance" : "Call via Hashmi"}
+        <Phone size={16} /> {busy ? "Requesting call…" : "Call from CRM"}
       </button>
-      {result && <p role="status" className="text-sm text-emerald-300">{result}</p>}
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     </form>
   </details>;

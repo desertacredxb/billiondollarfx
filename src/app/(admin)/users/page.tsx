@@ -9,6 +9,7 @@ import "react-medium-image-zoom/dist/styles.css";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import Button from "../../../../components/Button";
+import AdminClientBalance from "../../../../components/AdminClientBalance";
 import OwnerTradingReview from "../../../../components/OwnerTradingReview";
 import { countriesData } from "@/data/IsoCode";
 
@@ -154,6 +155,8 @@ export default function UsersPage() {
     finally { setManualBusy(false); }
   };
   const [verifying, setVerifying] = useState(false);
+  const canViewBalance = adminSession?.role === "owner" || adminSession?.permissions.includes("finance");
+  const [balanceClient, showBalance] = useState("");
   const [issuingCountry, setIssuingCountry] = useState("");
   const [portalAccessDecision, setPortalAccessDecision] = useState<PortalAction | null>(null);
   const [portalAccessBusy, setPortalAccessBusy] = useState(false);
@@ -386,13 +389,14 @@ export default function UsersPage() {
                 {/* <th className="px-4 py-3">Nationality</th> */}
                 <th className="px-4 py-3">Referred By</th>
                 <th className="px-4 py-3">Portal status</th>
+                {canViewBalance && <th className="px-4 py-3">MT5 balance</th>}
                 <th className="px-4 py-3">Action</th>
               </tr>
             </thead>
             <tbody>
               {currentUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-6 text-gray-400">
+                  <td colSpan={canViewBalance ? 7 : 6} className="text-center py-6 text-gray-400">
                     No users found.
                   </td>
                 </tr>
@@ -418,9 +422,13 @@ export default function UsersPage() {
                         {portalStatus(user)}
                       </span>
                     </td>
+                    {canViewBalance && <td className="px-4 py-3">
+                      {balanceClient === user._id ? <AdminClientBalance key={user._id} clientId={user._id} /> :
+                        <button type="button" className="text-amber-200 underline" onClick={() => showBalance(user._id)}>View balance</button>}
+                    </td>}
                     <td className="px-4 py-3">
                       <Button
-                        onClick={() => setSelectedUser(user)}
+                        onClick={() => { showBalance(""); setSelectedUser(user); }}
                         text="View"
                       />
                     </td>
@@ -499,6 +507,7 @@ export default function UsersPage() {
 
             {/* Body */}
             <div className="px-6 py-5 space-y-5">
+              {canViewBalance && <AdminClientBalance key={selectedUser._id} clientId={selectedUser._id} />}
               {/* Info cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <InfoCard title="Personal Info">
