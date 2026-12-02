@@ -9,6 +9,7 @@ import "react-medium-image-zoom/dist/styles.css";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import Button from "../../../../components/Button";
+import InlineClientBalances, { useInlineClientBalances } from "../../../../components/InlineClientBalances";
 import AdminClientBalance from "../../../../components/AdminClientBalance";
 import OwnerTradingReview from "../../../../components/OwnerTradingReview";
 import { countriesData } from "@/data/IsoCode";
@@ -156,7 +157,7 @@ export default function UsersPage() {
   };
   const [verifying, setVerifying] = useState(false);
   const canViewBalance = adminSession?.role === "owner" || adminSession?.permissions.includes("finance");
-  const [balanceClient, showBalance] = useState("");
+  const [balanceRevision, refreshBalances] = useState(0);
   const [issuingCountry, setIssuingCountry] = useState("");
   const [portalAccessDecision, setPortalAccessDecision] = useState<PortalAction | null>(null);
   const [portalAccessBusy, setPortalAccessBusy] = useState(false);
@@ -270,6 +271,8 @@ export default function UsersPage() {
   const indexOfLastUser = currentPage * usersPerPage;
   const indexOfFirstUser = indexOfLastUser - usersPerPage;
   const currentUsers = searchedUsers.slice(indexOfFirstUser, indexOfLastUser);
+  const balanceIds = canViewBalance && !loading ? currentUsers.map(user => user._id).join(",") : "";
+  const balances = useInlineClientBalances(balanceIds, balanceRevision);
   const totalPages = Math.ceil(searchedUsers.length / usersPerPage);
 
   const handleDeleteUser = async (email: string) => {
@@ -389,7 +392,10 @@ export default function UsersPage() {
                 {/* <th className="px-4 py-3">Nationality</th> */}
                 <th className="px-4 py-3">Referred By</th>
                 <th className="px-4 py-3">Portal status</th>
-                {canViewBalance && <th className="px-4 py-3">MT5 balance</th>}
+                {canViewBalance && <th className="px-4 py-3">MT5 balance
+                  <button type="button" className="mt-1 block text-xs font-normal normal-case text-amber-200 underline"
+                    onClick={() => refreshBalances(value => value + 1)}>Refresh balances</button>
+                </th>}
                 <th className="px-4 py-3">Action</th>
               </tr>
             </thead>
@@ -423,12 +429,11 @@ export default function UsersPage() {
                       </span>
                     </td>
                     {canViewBalance && <td className="px-4 py-3">
-                      {balanceClient === user._id ? <AdminClientBalance key={user._id} clientId={user._id} /> :
-                        <button type="button" className="text-amber-200 underline" onClick={() => showBalance(user._id)}>View balance</button>}
+                      <InlineClientBalances row={balances[user._id]} />
                     </td>}
                     <td className="px-4 py-3">
                       <Button
-                        onClick={() => { showBalance(""); setSelectedUser(user); }}
+                        onClick={() => setSelectedUser(user)}
                         text="View"
                       />
                     </td>
