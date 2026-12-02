@@ -48,7 +48,7 @@ test("lead CSV accepts the Email ID heading", async () => {
   assert.equal(data.leads[0].email, "contact@example.test");
 });
 
-test("a selected lead list stays selected when Data bank is opened again", async () => {
+function crmPageHarness(session = { role: "owner" }, bank = {}) {
   let cursor;
   let effects;
   const state = [];
@@ -63,14 +63,14 @@ test("a selected lead list stays selected when Data bank is opened again", async
     useRef() { return { current: null }; },
   };
   const pageApi = { async get(url, { params }) {
-    if (url.endsWith("/overview")) return { data: { agents: [], dialerMode: "live" } };
+    if (url.endsWith("/overview")) return { data: { agents: [], day: params.day, ...bank } };
     requests.push([params.view, params.page]);
     return { data: { rows: [lead], page: params.page, limit: 50, total: 301 } };
   } };
   const Page = load("../src/app/(admin)/crm/page.tsx", {
     react: hooks,
     "../../../../lib/apiClient": pageApi,
-    "../../../../lib/adminSession": { useAdminSession: () => ({ role: "owner" }) },
+    "../../../../lib/adminSession": { useAdminSession: () => session },
     "../../../../lib/crm": crm,
     "../../../../lib/crmImport": {},
     "../../../../lib/crmIbMenu": { useCrmIbSection: () => null },
@@ -91,6 +91,12 @@ test("a selected lead list stays selected when Data bank is opened again", async
   const select = tree => find(tree, node => node.type === "label" && node.props.children[0] === "Lead list").props.children[1];
   const click = (tree, label) => find(tree, node => node.type === "button" && node.props.children === label).props.onClick();
 
+  async function loadOverview() { effects[2](); await new Promise(setImmediate); }
+  return { render, loadRows, loadOverview, select, click, requests };
+}
+
+test("a selected lead list stays selected when Data bank is opened again", async () => {
+  const { render, loadRows, select, click, requests } = crmPageHarness();
   select(render()).props.onChange({ target: { value: "follow_ups" } });
   let tree = render();
   assert.equal(select(tree).props.value, "follow_ups");
@@ -110,6 +116,39 @@ test("a selected lead list stays selected when Data bank is opened again", async
   render();
   await loadRows();
   assert.deepEqual(requests, [["follow_ups", 1], ["follow_ups", 2], ["follow_ups", 3], ["follow_ups", 1], ["leads", 1]]);
+});
+
+test("My Data Bank displays the caller's stock, remarks and pending-lead drill-down", async t => {
+  const { window: oldWindow, document: oldDocument } = global;
+  global.window = { setInterval() {}, clearInterval() {} };
+  global.document = { hidden: false, getElementById() { return null; } };
+  t.after(() => { global.window = oldWindow; global.document = oldDocument; });
+  const personal = { total: 17, pendingToCall: 3, remarks: { no_answer: 5 }, withoutRemark: 4, websiteRegistrations: 1 };
+  const { render, loadOverview, click, select, loadRows, requests } = crmPageHarness(
+    { role: "manager", email: "caller@example.test", permissions: ["crm", "crm_team"] },
+    { myDataBank: personal, dataBank: { total: 9876, available: 456, autoAvailable: 123 } },
+  );
+  render();
+  await loadOverview();
+  const tree = render();
+  const bank = find(tree, node => node.props["aria-labelledby"] === "data-bank-stock");
+  const markup = renderToStaticMarkup(bank);
+  assert.match(markup, /My Data Bank/);
+  assert.match(markup, /Total leads assigned<\/p><p[^>]*>17</);
+  assert.match(markup, /Pending to call<\/p><p[^>]*>3</);
+  assert.doesNotMatch(markup, /9,876|Available to assign|automatic distribution/);
+  const remarks = find(bank, node => node.props.stock === personal);
+  assert.ok(remarks);
+  click(bank, "View pending leads");
+  assert.equal(select(render()).props.value, "pending_to_call");
+  await loadRows();
+  remarks.props.onOpen("outcome_no_answer");
+  assert.equal(select(render()).props.value, "outcome_no_answer");
+  await loadRows();
+  click(bank, "View my leads");
+  render();
+  await loadRows();
+  assert.deepEqual(requests, [["pending_to_call", 1], ["outcome_no_answer", 1], ["leads", 1]]);
 });
 
 test("each latest remark opens its matching lead list and report-only users see counts", () => {
