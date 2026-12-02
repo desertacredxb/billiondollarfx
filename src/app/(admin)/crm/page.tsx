@@ -311,6 +311,14 @@ export default function CrmPage() {
   const ready = agents.reduce((sum, agent) => sum + agent.ready, 0);
   const logged = agents.reduce((sum, agent) => sum + agent.logged, 0);
   const agentNames = new Map(agents.map(agent => [agent.id, agent.name]));
+  const stock = team ? overview?.dataBank : overview?.myDataBank;
+  const stockCards = team ? [
+    ["all", "Total leads", stock?.total, "View all leads"],
+    ["unassigned", "Available to assign", overview?.dataBank?.available, "View available leads"],
+  ] as const : [
+    ["all", "Total leads assigned", stock?.total, "View my leads"],
+    ["pending_to_call", "Pending to call", overview?.myDataBank?.pendingToCall, "View pending leads"],
+  ] as const;
   const hasLine = !team && agents[0]?.dialer === "9ance" && agents[0]?.dialerMapped && overview?.indiaVoiceConfigured;
   const sipUser = hasLine && canAssign ? agents[0]?.indiaVoiceSipUser : undefined;
   const browserDial: BrowserDial | undefined = sipUser ? async target => {
@@ -392,20 +400,20 @@ export default function CrmPage() {
           {team && <Metric label="Connected calls" value={number.format(agents.reduce((sum, agent) => sum + agent.connected, 0))} />}
           {!team && <Metric label="Connected calls" value={number.format(agents[0]?.connected || 0)} />}
         </section>
-        {team && <section className={cardClass} aria-labelledby="data-bank-stock">
-          <h2 className="text-lg font-semibold" id="data-bank-stock">Current Data Bank</h2>
-          <p className="mt-1 text-sm text-slate-400">Current stock across all dates.</p>
+        <section className={cardClass} aria-labelledby="data-bank-stock">
+          <h2 className="text-lg font-semibold" id="data-bank-stock">{team ? "Current Data Bank" : "My Data Bank"}</h2>
+          <p className="mt-1 text-sm text-slate-400">{team ? "Current stock across all dates." : "Your currently assigned leads across all dates. Pending to call includes fresh leads awaiting their first call."}</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {([["all", "Total leads", overview.dataBank?.total], ["unassigned", "Available to assign", overview.dataBank?.available]] as const).map(([list, label, count]) =>
+            {stockCards.map(([list, label, count, action]) =>
               <div key={list} className="rounded-lg border border-slate-700 p-3">
                 <p className="text-sm text-slate-300">{label}</p>
                 <p className="text-2xl font-semibold tabular-nums">{typeof count === "number" ? number.format(count) : "—"}</p>
-                {!reportOnly && <button type="button" className="mt-1 text-sm text-amber-200 underline" onClick={() => openDataBank(list)}>{list === "all" ? "View all leads" : "View available leads"}</button>}
+                {!reportOnly && <button type="button" className="mt-1 text-sm text-amber-200 underline" onClick={() => openDataBank(list)}>{action}</button>}
               </div>)}
           </div>
-          {overview.dataBank && <p className="mt-2 text-sm text-slate-400">Available for automatic distribution: {number.format(overview.dataBank.autoAvailable)}. Reserved for manual distribution: {number.format(overview.dataBank.available - overview.dataBank.autoAvailable)}.</p>}
-          <DataBankRemarks stock={overview.dataBank} onOpen={reportOnly ? undefined : openDataBank} />
-        </section>}
+          {team && overview.dataBank && <p className="mt-2 text-sm text-slate-400">Available for automatic distribution: {number.format(overview.dataBank.autoAvailable)}. Reserved for manual distribution: {number.format(overview.dataBank.available - overview.dataBank.autoAvailable)}.</p>}
+          <DataBankRemarks stock={stock} onOpen={reportOnly ? undefined : openDataBank} />
+        </section>
         {day === dubaiDate() && countsCheckedAt && <p className="text-xs text-slate-400">{countsDelayed ? "Call totals delayed. Last checked " : "Dialer totals checked "}{new Date(countsCheckedAt).toLocaleTimeString("en-GB", { timeZone: "Asia/Dubai" })} Dubai · Refreshes every 15 seconds</p>}
         {!team && agents[0]?.dialerMapped && (agents[0].providerReported === false || (agents[0].providerReported === undefined && !verified)) &&
           <p className="text-sm text-amber-200">No 9ance call starts reported for this date.</p>}
@@ -495,7 +503,7 @@ export default function CrmPage() {
                 onChange={event => changeView("leads", event.target.value as LeadList | "all")}>
                 <option value="" disabled>Choose a list</option>
                 <option value="all">All leads</option>
-                {Object.entries(LEAD_LISTS).filter(([id]) => team || id !== "unassigned").map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                {Object.entries(LEAD_LISTS).filter(([id]) => team ? id !== "pending_to_call" : id !== "unassigned").map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 <optgroup label="Saved call outcome">{Object.entries(OUTCOME_LABELS).map(([id, label]) =>
                   <option key={id} value={"outcome_" + id}>{label}</option>)}</optgroup>
               </select>

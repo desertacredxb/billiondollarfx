@@ -28,6 +28,7 @@ export const STATUS_LABELS: Record<string, string> = {
 
 export const LEAD_LISTS = {
   unassigned: "Available for assignment",
+  pending_to_call: "Pending to call",
   without_remark: "No remark yet",
   awaiting_outcome: "Attempted · outcome pending",
   registrations: "Website registrations",
@@ -64,18 +65,19 @@ export type Agent = {
   talkSeconds: number;
 };
 
+export type DataBankSummary = {
+  total: number;
+  remarks?: Record<keyof typeof OUTCOME_LABELS, number>;
+  withoutRemark?: number;
+  websiteRegistrations?: number;
+};
+
 export type Overview = {
   day: string;
   target: number;
   owner: boolean;
-  dataBank?: {
-    total: number;
-    available: number;
-    autoAvailable: number;
-    remarks?: Record<keyof typeof OUTCOME_LABELS, number>;
-    withoutRemark?: number;
-    websiteRegistrations?: number;
-  } | null;
+  dataBank?: (DataBankSummary & { available: number; autoAvailable: number }) | null;
+  myDataBank?: (DataBankSummary & { pendingToCall: number }) | null;
   pending: number | null;
   agents: Agent[];
   indiaVoiceConfigured?: boolean;

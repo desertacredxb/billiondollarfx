@@ -1,11 +1,11 @@
-import { OUTCOME_LABELS, type Overview } from "../../lib/crm";
+import { OUTCOME_LABELS, type DataBankSummary } from "../../lib/crm";
 
 type Outcome = keyof typeof OUTCOME_LABELS;
 type RemarkList = `outcome_${Outcome}` | "without_remark" | "registrations";
 const number = new Intl.NumberFormat("en-GB");
 
 export default function DataBankRemarks({ stock, onOpen }: {
-  stock: Overview["dataBank"];
+  stock?: DataBankSummary | null;
   onOpen?: (list: RemarkList) => void;
 }) {
   function item(list: RemarkList, label: string, count?: number) {
