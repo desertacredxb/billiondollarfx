@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import BusinessFinance from "./BusinessFinance";
 import api from "../lib/apiClient";
 import { useAdminSession } from "../lib/adminSession";
 import { canAccessAdminPath } from "../lib/adminAccess";
@@ -176,6 +177,7 @@ export default function BusinessReport() {
           <p>{report.period.from} to {report.period.to} · {report.period.timezone}</p>
           <p>Generated {dubaiTime(report.generatedAt)} Dubai</p>
         </div>
+        {session && canAccessAdminPath(session, "/all-transactions") && <BusinessFinance day={report.period.to} revision={report.generatedAt} />}
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {periodCards.map(([metric, label, permissionPath]) => drilldown(
             { group: "period", metric, label, permissionPath }, report[metric], "rounded-xl border border-slate-700 bg-[#101827] p-5",
