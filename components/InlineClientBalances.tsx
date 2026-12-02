@@ -20,27 +20,37 @@ export function useInlineClientBalances(clientIds: string, revision: number) {
       if (!signal.aborted) setRows(previous => ({ ...previous, [id]: row }));
     };
     async function load() {
-      // Read the visible page progressively. The provider serializes live balance reads.
-      for (const id of clientIds.split(",").filter(Boolean)) {
-        if (signal.aborted) return;
+      const lists = clientIds.split(",").filter(Boolean).map(async id => {
         const url = process.env.NEXT_PUBLIC_API_BASE + "/api/mt5/clients/" + encodeURIComponent(id) + "/balances";
         try {
           const { data } = await api.get<{ accounts: Account[] }>(url, { signal, timeout: 15000 });
-          let balances: Balance[] = data.accounts.map(account => ({ ...account }));
+          const balances: Balance[] = data.accounts.map(account => ({ ...account }));
           publish(id, balances);
-          for (const account of data.accounts) {
-            if (signal.aborted) return;
-            let update: Partial<Balance>;
-            try {
-              const login = String(account.accountNo);
-              const { data: reading } = await api.get<Reading>(url + "/" + encodeURIComponent(login), { signal, timeout: 45000 });
-              update = reading.login === login && reading.currency === account.currency && Number.isFinite(reading.balance)
-                ? { reading } : { unavailable: true };
-            } catch { update = { unavailable: true }; }
-            balances = balances.map(row => row.accountNo === account.accountNo ? { ...row, ...update } : row);
-            publish(id, balances);
-          }
-        } catch { publish(id, "unavailable"); }
+          return { id, url, balances };
+        } catch {
+          publish(id, "unavailable");
+          return null;
+        }
+      });
+      // List registrations independently of the provider's serial live balance reads.
+      for (const list of lists) {
+        const group = await list;
+        if (signal.aborted) return;
+        if (!group) continue;
+        let balances = group.balances;
+        for (const account of group.balances) {
+          if (signal.aborted) return;
+          if (account.currency !== "USD") continue;
+          let update: Partial<Balance>;
+          try {
+            const login = String(account.accountNo);
+            const { data: reading } = await api.get<Reading>(group.url + "/" + encodeURIComponent(login), { signal, timeout: 45000 });
+            update = reading.login === login && reading.currency === "USD" && Number.isFinite(reading.balance)
+              ? { reading } : { unavailable: true };
+          } catch { update = { unavailable: true }; }
+          balances = balances.map(row => row.accountNo === account.accountNo ? { ...row, ...update } : row);
+          publish(group.id, balances);
+        }
       }
     }
     void load();
@@ -50,15 +60,25 @@ export function useInlineClientBalances(clientIds: string, revision: number) {
 }
 
 export default function InlineClientBalances({ row }: { row?: Row }) {
-  if (!row) return <span className="text-gray-400">Checking…</span>;
-  if (row === "unavailable") return <span className="text-amber-200">Balance unavailable</span>;
-  if (!row.length) return <span className="text-gray-400">No live MT5 account</span>;
-  return <ul className="space-y-2" aria-label="Live MT5 balances">
-    {row.map(({ accountNo, currency, reading, unavailable }) => <li key={accountNo}>
-      {reading ? <strong className="whitespace-nowrap tabular-nums" title={"Checked " + new Date(reading.checkedAt).toLocaleString("en-GB", { timeZone: "Asia/Dubai" }) + " Dubai"}>
-        {currency} {formatAmount.format(reading.balance)}
-      </strong> : <span className={unavailable ? "text-amber-200" : "text-gray-400"}>{unavailable ? "Balance unavailable" : "Checking…"}</span>}
-      <small className="block text-gray-400">#{accountNo}</small>
-    </li>)}
-  </ul>;
+  const cell = "px-4 py-3 whitespace-nowrap tabular-nums";
+  if (!row || row === "unavailable" || row.length === 0) {
+    const status = !row ? "Checking…" : row === "unavailable" ? "Unavailable" : "Pending";
+    return <>
+      <td className={cell}>{status}</td>
+      <td className={cell}>{status === "Pending" ? "—" : status}</td>
+    </>;
+  }
+  return <>
+    <td className={cell}><ul aria-label="Trading IDs" className="space-y-1">
+      {row.map(account => <li key={account.accountNo}>{account.accountNo}</li>)}
+    </ul></td>
+    <td className={cell}><ul aria-label="USD balances" className="space-y-1">
+      {row.map(({ accountNo, currency, reading, unavailable }) => <li key={accountNo}>
+        {reading ? <strong title={"Checked " + new Date(reading.checkedAt).toLocaleString("en-GB", { timeZone: "Asia/Dubai" }) + " Dubai"}>
+          USD {formatAmount.format(reading.balance)}
+        </strong> : currency !== "USD" || unavailable ? <span className="text-amber-200">Unavailable</span>
+          : <span className="text-gray-400">Checking…</span>}
+      </li>)}
+    </ul></td>
+  </>;
 }

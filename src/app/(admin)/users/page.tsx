@@ -392,17 +392,18 @@ export default function UsersPage() {
                 {/* <th className="px-4 py-3">Nationality</th> */}
                 <th className="px-4 py-3">Referred By</th>
                 <th className="px-4 py-3">Portal status</th>
-                {canViewBalance && <th className="px-4 py-3">MT5 balance
+                {canViewBalance && <><th className="px-4 py-3">Trading ID</th>
+                <th className="px-4 py-3">Balance (USD)
                   <button type="button" className="mt-1 block text-xs font-normal normal-case text-amber-200 underline"
                     onClick={() => refreshBalances(value => value + 1)}>Refresh balances</button>
-                </th>}
+                </th></>}
                 <th className="px-4 py-3">Action</th>
               </tr>
             </thead>
             <tbody>
               {currentUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={canViewBalance ? 7 : 6} className="text-center py-6 text-gray-400">
+                  <td colSpan={canViewBalance ? 8 : 6} className="text-center py-6 text-gray-400">
                     No users found.
                   </td>
                 </tr>
@@ -428,9 +429,7 @@ export default function UsersPage() {
                         {portalStatus(user)}
                       </span>
                     </td>
-                    {canViewBalance && <td className="px-4 py-3">
-                      <InlineClientBalances row={balances[user._id]} />
-                    </td>}
+                    {canViewBalance && <InlineClientBalances row={balances[user._id]} />}
                     <td className="px-4 py-3">
                       <Button
                         onClick={() => setSelectedUser(user)}
