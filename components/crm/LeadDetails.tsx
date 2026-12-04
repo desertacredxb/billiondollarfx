@@ -12,11 +12,12 @@ type Activity = { _id: string; kind: "outcome" | "hashmi" | "indiavoice"; occurr
   followUpAt?: string; connected?: boolean; talkSeconds?: number; hashmiExportStatus?: string };
 const closedOutcomes = new Set<Outcome>(["wrong_number", "number_not_in_use", "not_interested", "do_not_call"]);
 
-export default function LeadDetails({ lead, figures, owner, startAssignment = false, readOnly = false, browserDial, agents = [], onClose, onChange, onSaved, allowNext = false }: {
+export default function LeadDetails({ lead, figures, owner, startAssignment = false, readOnly = false, teamBank = false, browserDial, agents = [], onClose, onChange, onSaved, allowNext = false }: {
   lead: Lead;
   figures?: ClientFigures;
   owner: boolean;
   readOnly?: boolean;
+  teamBank?: boolean;
   startAssignment?: boolean;
   browserDial?: BrowserDial;
   agents?: Agent[];
@@ -55,11 +56,11 @@ export default function LeadDetails({ lead, figures, owner, startAssignment = fa
 
   useEffect(() => {
     const controller = new AbortController();
-    api.get<Activity[]>(crmApi + "/leads/" + lead.id + "/history", { signal: controller.signal })
+    api.get<Activity[]>(crmApi + "/leads/" + lead.id + "/history", { signal: controller.signal, ...(teamBank && { params: { scope: "team" } }) })
       .then(response => setHistory(response.data))
       .catch(error => { if (!controller.signal.aborted) setHistoryError(crmError(error, "Call history could not be loaded.")); });
     return () => controller.abort();
-  }, [lead.id]);
+  }, [lead.id, teamBank]);
 
   async function saveReminder() {
     const followUpAt = reminder + "+04:00";

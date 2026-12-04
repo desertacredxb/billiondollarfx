@@ -2,6 +2,7 @@ export const managerPermissions = {
   clients: "Clients and KYC",
   partners: "IB partners and commissions",
   finance: "Deposits, payouts and balances",
+  crm_data_bank: "View the full team CRM Data Bank",
   crm_lead_data: "Upload CRM leads and distribute them to the team",
   crm_assign: "Assign and reassign CRM leads and registered users",
   ib_approval: "Approve IB applications",
