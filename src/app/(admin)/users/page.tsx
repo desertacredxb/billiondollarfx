@@ -9,6 +9,7 @@ import "react-medium-image-zoom/dist/styles.css";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import Button from "../../../../components/Button";
+import ClientBalanceDirectory from "../../../../components/ClientBalanceDirectory";
 import InlineClientBalances, { useInlineClientBalances } from "../../../../components/InlineClientBalances";
 import AdminClientBalance from "../../../../components/AdminClientBalance";
 import OwnerTradingReview from "../../../../components/OwnerTradingReview";
@@ -97,6 +98,15 @@ function portalStatus(user: User) {
 }
 
 export default function UsersPage() {
+  const session = useAdminSession();
+  if (!session) return null;
+  if (session.role === "manager" && !session.permissions.includes("clients")) {
+    return session.permissions.includes("client_balances") ? <ClientBalanceDirectory /> : null;
+  }
+  return <ClientManagement />;
+}
+
+function ClientManagement() {
   const router = useRouter();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -156,7 +166,7 @@ export default function UsersPage() {
     finally { setManualBusy(false); }
   };
   const [verifying, setVerifying] = useState(false);
-  const canViewBalance = adminSession?.role === "owner" || adminSession?.permissions.includes("finance");
+  const canViewBalance = adminSession?.role === "owner" || adminSession?.permissions.includes("finance") || adminSession?.permissions.includes("client_balances");
   const [balanceRevision, refreshBalances] = useState(0);
   const [issuingCountry, setIssuingCountry] = useState("");
   const [portalAccessDecision, setPortalAccessDecision] = useState<PortalAction | null>(null);
