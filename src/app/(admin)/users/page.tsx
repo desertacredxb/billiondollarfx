@@ -11,8 +11,7 @@ import { X } from "lucide-react";
 import Button from "../../../../components/Button";
 import { UserAssignment, useUserAssignments } from "../../../../components/crm/UserAssignments";
 import ClientBalanceDirectory from "../../../../components/ClientBalanceDirectory";
-import InlineClientBalances, { useInlineClientBalances } from "../../../../components/InlineClientBalances";
-import AdminClientBalance from "../../../../components/AdminClientBalance";
+import { FinancialCells, FinancialDetails, FinancialHeaders, useClientFinancials } from "../../../../components/ClientFinancials";
 import OwnerTradingReview from "../../../../components/OwnerTradingReview";
 import { countriesData } from "@/data/IsoCode";
 
@@ -167,7 +166,7 @@ function ClientManagement() {
     finally { setManualBusy(false); }
   };
   const [verifying, setVerifying] = useState(false);
-  const canViewBalance = adminSession?.role === "owner" || adminSession?.permissions.includes("finance") || adminSession?.permissions.includes("client_balances");
+  const canViewBalance = adminSession?.role === "owner" || adminSession?.permissions.includes("finance") || adminSession?.permissions.includes("client_balances") || adminSession?.permissions.includes("crm");
   const [balanceRevision, refreshBalances] = useState(0);
   const [issuingCountry, setIssuingCountry] = useState("");
   const [portalAccessDecision, setPortalAccessDecision] = useState<PortalAction | null>(null);
@@ -282,10 +281,11 @@ function ClientManagement() {
   const indexOfLastUser = currentPage * usersPerPage;
   const indexOfFirstUser = indexOfLastUser - usersPerPage;
   const currentUsers = searchedUsers.slice(indexOfFirstUser, indexOfLastUser);
-  const balanceIds = canViewBalance && !loading ? currentUsers.map(user => user._id).join(",") : "";
+  const balanceIds = canViewBalance && !loading ? currentUsers.map(user => user._id) : [];
+  if (selectedUser && canViewBalance) balanceIds.push(selectedUser._id);
   const canAssign = adminSession?.role === "owner" || adminSession?.permissions.includes("crm_assign") === true;
   const assignments = useUserAssignments(canAssign && !loading ? currentUsers.map(u => u._id).join(",") : "");
-  const balances = useInlineClientBalances(balanceIds, balanceRevision);
+  const balances = useClientFinancials("users", balanceIds, balanceRevision);
   const totalPages = Math.ceil(searchedUsers.length / usersPerPage);
 
   const handleDeleteUser = async (email: string) => {
@@ -396,6 +396,7 @@ function ClientManagement() {
         <p className="text-gray-400">Loading users...</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-[#1f2937]">
+          {canViewBalance && <button type="button" className="mb-2 text-sm text-amber-200 underline" onClick={() => refreshBalances(n => n + 1)}>Refresh trading figures</button>}
           <table className="w-full text-sm text-left">
             <thead className="bg-[#1f2937] text-gray-300 uppercase text-xs">
               <tr>
@@ -405,11 +406,7 @@ function ClientManagement() {
                 {/* <th className="px-4 py-3">Nationality</th> */}
                 <th className="px-4 py-3">Referred By</th>
                 <th className="px-4 py-3">Portal status</th>
-                {canViewBalance && <><th className="px-4 py-3">Trading ID</th>
-                <th className="px-4 py-3">Balance (USD)
-                  <button type="button" className="mt-1 block text-xs font-normal normal-case text-amber-200 underline"
-                    onClick={() => refreshBalances(value => value + 1)}>Refresh balances</button>
-                </th></>}
+                {canViewBalance && <FinancialHeaders />}
                 {canAssign && <th className="px-4 py-3">Assigned to</th>}
                 <th className="px-4 py-3">Action</th>
               </tr>
@@ -417,7 +414,7 @@ function ClientManagement() {
             <tbody>
               {currentUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={(canViewBalance ? 8 : 6) + Number(canAssign)} className="text-center py-6 text-gray-400">
+                  <td colSpan={(canViewBalance ? 11 : 6) + Number(canAssign)} className="text-center py-6 text-gray-400">
                     No users found.
                   </td>
                 </tr>
@@ -443,7 +440,7 @@ function ClientManagement() {
                         {portalStatus(user)}
                       </span>
                     </td>
-                    {canViewBalance && <InlineClientBalances row={balances[user._id]} />}
+                    {canViewBalance && <FinancialCells row={balances[user._id]} />}
                     {canAssign && <td className="px-4 py-3"><UserAssignment id={user._id} state={assignments} /></td>}
                     <td className="px-4 py-3">
                       <Button
@@ -526,7 +523,7 @@ function ClientManagement() {
 
             {/* Body */}
             <div className="px-6 py-5 space-y-5">
-              {canViewBalance && <AdminClientBalance key={selectedUser._id} clientId={selectedUser._id} />}
+              {canViewBalance && <FinancialDetails row={balances[selectedUser._id]} />}
               {/* Info cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <InfoCard title="Personal Info">

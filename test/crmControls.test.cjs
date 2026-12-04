@@ -29,7 +29,8 @@ function find(tree, predicate) {
 
 const api = { get() {}, post() {} };
 const crm = load("../lib/crm.ts", { "./apiClient": api });
-const LeadDetails = load("../components/crm/LeadDetails.tsx", { "../../lib/crm": crm, "../../lib/apiClient": api, "./WorkChat": () => null }).default;
+const financials = load("../components/ClientFinancials.tsx", { "../lib/apiClient": api });
+const LeadDetails = load("../components/crm/LeadDetails.tsx", { "../../lib/crm": crm, "../../lib/apiClient": api, "./WorkChat": () => null, "../ClientFinancials": financials }).default;
 const lead = { id: "lead-1", leadId: "BDFX-test", name: "Fixture", phone: "+12025550101", status: "new", source: "COMEXFOREX" };
 
 test("agent work queue offers email editing and explicit outcomes before advancing", () => {
@@ -70,6 +71,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
   const Page = load("../src/app/(admin)/crm/page.tsx", {
     react: hooks,
     "../../../../lib/apiClient": pageApi,
+    "../../../../components/ClientFinancials": { ...financials, useClientFinancials: () => ({}) },
     "../../../../lib/adminSession": { useAdminSession: () => session },
     "../../../../lib/crm": crm,
     "../../../../lib/crmImport": {},
@@ -234,7 +236,7 @@ test("agents have the requested call outcomes, in-CRM Telegram and standalone re
 });
 
 test("a stage preview opens a record or its full scoped list", () => {
-  const Board = load("../components/crm/LeadBoard.tsx", { "../../lib/crm": crm }).default;
+  const Board = load("../components/crm/LeadBoard.tsx", { "../../lib/crm": crm, "../ClientFinancials": financials }).default;
   let selected, stage;
   const tree = Board({ lanes: [{ stage: "worked", total: 52, rows: [{ ...lead, outcome: "switched_off", note: "Test note" }] }],
     onOpen(value) { selected = value; }, onStage(value) { stage = value; } });
@@ -380,4 +382,14 @@ test("a handover clears the former agent's open contact before reloading CRM rec
   const fresh = h.render();
   assert.equal(find(fresh, n => n.type === LeadDetails), undefined);
   assert.equal(find(fresh, n => n.type === "button" && n.props.children === "Open to call"), undefined);
+});
+
+test("client financial rows preserve cents, negative net, zero balances and pending registrations", () => {
+  const table = row => renderToStaticMarkup(React.createElement("table", null,
+    React.createElement("tbody", null, React.createElement("tr", null, React.createElement(financials.FinancialCells, { row })))));
+  const html = table({ accounts: [{ login: "10001", state: "ready", deposit: 10000, withdrawal: 12000, net: -2000, balance: 0 }] });
+  for (const label of ["10001", "$100.00", "$120.00", "-$20.00", "$0.00"]) assert.ok(html.includes(label));
+  assert.match(table({ accounts: [] }), /Pending/);
+  assert.doesNotMatch(table({ restricted: true }), /\$0\.00|Pending/);
+  assert.match(table({ accounts: [{ login: "10002", state: "unavailable" }] }), /Unavailable/);
 });

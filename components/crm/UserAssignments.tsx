@@ -1,5 +1,6 @@
 "use client";
 
+import { FinancialDetails, useClientFinancials } from "../ClientFinancials";
 import { useEffect, useState } from "react";
 import api from "../../lib/apiClient";
 import { canCallLead, crmApi, crmError, fieldClass, OUTCOME_LABELS, secondaryClass, type Lead } from "../../lib/crm";
@@ -69,10 +70,12 @@ export function AssignedUsers({ onOpen, version }: { onOpen: (lead: Lead) => voi
       .catch(e => { if (!ctrl.signal.aborted) setError(crmError(e, "Assigned users could not load.")); });
     return () => ctrl.abort();
   }, [page, search, revision, version]);
+  const financials = useClientFinancials("users", data?.rows.map(u => u.id) || []);
   return <section className="my-4 space-y-3 rounded-lg border border-slate-700 p-4"><h3 className="font-semibold">My assigned users</h3>
     <input aria-label="Search assigned users" placeholder="Search assigned users" className={fieldClass} value={search} onChange={e => {setSearch(e.target.value); setPage(1);}} />
     {error ? <p role="alert">{error} <button onClick={() => refresh(n => n + 1)}>Retry</button></p> : !data ? <p>Loading…</p> : <>
       {data.rows.length ? <ul className="divide-y divide-slate-700">{data.rows.map(u => <li key={u.id} className="py-2"><strong>{u.name}</strong> · {u.phone} · {u.email}
+        <FinancialDetails row={financials[u.id]} />
         {u.lead ? <div className="mt-1 flex items-center gap-2">
           <button type="button" className={secondaryClass} onClick={() => { if (u.lead) onOpen(u.lead); }}>{canCallLead(u.lead) ? "Open to call" : "View"}</button>
           {!canCallLead(u.lead) && <span>Closed{u.lead.outcome ? " · " + OUTCOME_LABELS[u.lead.outcome] : ""}</span>}
