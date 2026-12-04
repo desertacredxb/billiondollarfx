@@ -3,6 +3,7 @@ export const managerPermissions = {
   partners: "IB partners and commissions",
   finance: "Deposits, payouts and balances",
   crm_assign: "Assign and reassign CRM leads and registered users",
+  ib_approval: "Approve IB applications",
   ib_funding_view: "View all IB funding reports and trading balances",
   client_balances: "View all client trading IDs and balances",
   support: "Support tickets and chat reports",
@@ -27,6 +28,7 @@ const routes: Record<string, AdminPermission | "owner"> = {
 export function canAccessAdminPath(session: AdminSession, path: string) {
   if (session.role === "owner") return true;
   const section = path.split("/")[1];
+  if (section === "IB" && session.permissions.includes("ib_approval")) return true;
   if (section === "users" && session.permissions.includes("client_balances")) return true;
   if (section === "crm" && (session.permissions.includes("crm_view") || session.permissions.includes("crm_team"))) return true;
   const permission = routes[section];

@@ -14,6 +14,7 @@ export interface IBApplication {
   referralCode?: string;
   commission?: number;
   statusReason?: string;
+  canApprove?: boolean;
   approvalProvider?: "manual" | "veriff";
 }
 
