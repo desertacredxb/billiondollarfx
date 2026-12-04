@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import api from "../../lib/apiClient";
-import { crmApi, crmError, fieldClass, secondaryClass } from "../../lib/crm";
+import { canCallLead, crmApi, crmError, fieldClass, OUTCOME_LABELS, secondaryClass, type Lead } from "../../lib/crm";
 
 export type AssignmentAgent = { id: string; name: string };
 type Options = { agents: AssignmentAgent[]; assignments: Record<string, string | null> };
@@ -55,10 +55,10 @@ export function AssignmentSelect({ current, agents, save, reload }: {
   </div>;
 }
 
-export function AssignedUsers() {
+export function AssignedUsers({ onOpen, version }: { onOpen: (lead: Lead) => void; version: number }) {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
-  const [data, setData] = useState<{ rows: { id: string; name: string; phone: string; email: string }[]; total: number; limit: number }>();
+  const [data, setData] = useState<{ rows: { id: string; name: string; phone: string; email: string; lead?: Lead | null }[]; total: number; limit: number }>();
   const [error, setError] = useState("");
   const [revision, refresh] = useState(0);
   useEffect(() => {
@@ -68,11 +68,16 @@ export function AssignedUsers() {
       .then(r => { if (!ctrl.signal.aborted) setData(r.data); })
       .catch(e => { if (!ctrl.signal.aborted) setError(crmError(e, "Assigned users could not load.")); });
     return () => ctrl.abort();
-  }, [page, search, revision]);
+  }, [page, search, revision, version]);
   return <section className="my-4 space-y-3 rounded-lg border border-slate-700 p-4"><h3 className="font-semibold">My assigned users</h3>
     <input aria-label="Search assigned users" placeholder="Search assigned users" className={fieldClass} value={search} onChange={e => {setSearch(e.target.value); setPage(1);}} />
     {error ? <p role="alert">{error} <button onClick={() => refresh(n => n + 1)}>Retry</button></p> : !data ? <p>Loading…</p> : <>
-      {data.rows.length ? <ul className="divide-y divide-slate-700">{data.rows.map(u => <li key={u.id} className="py-2"><strong>{u.name}</strong> · {u.phone} · {u.email}</li>)}</ul> : <p>No assigned users found.</p>}
+      {data.rows.length ? <ul className="divide-y divide-slate-700">{data.rows.map(u => <li key={u.id} className="py-2"><strong>{u.name}</strong> · {u.phone} · {u.email}
+        {u.lead ? <div className="mt-1 flex items-center gap-2">
+          <button type="button" className={secondaryClass} onClick={() => { if (u.lead) onOpen(u.lead); }}>{canCallLead(u.lead) ? "Open to call" : "View"}</button>
+          {!canCallLead(u.lead) && <span>Closed{u.lead.outcome ? " · " + OUTCOME_LABELS[u.lead.outcome] : ""}</span>}
+        </div> : <p className="mt-1 text-sm text-slate-400">No linked calling lead available.</p>}
+      </li>)}</ul> : <p>No assigned users found.</p>}
       {(page > 1 || data.total > data.limit) && <div className="flex gap-4"><button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page}</span><button disabled={page * data.limit >= data.total} onClick={() => setPage(page + 1)}>Next</button></div>}
     </>}
   </section>;

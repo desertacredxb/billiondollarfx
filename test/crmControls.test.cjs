@@ -358,3 +358,13 @@ test("assignment delegates can open the team handover without losing their perso
     assert.ok(find(tree, n => n.type === "button" && n.props.children === "My leads"));
   }
 });
+
+test("my clients opens the assigned lead for calling and keeps closed outcomes view-only", async () => {
+  const h = crmPageHarness({ role: "manager", permissions: ["crm"] });
+  h.click(h.render(), "My clients");
+  h.render(); await h.loadRows();
+  h.click(h.render(), "Open to call");
+  assert.equal(find(h.render(), n => n.type === LeadDetails).props.lead.id, lead.id);
+  for (const fields of [{ status: "closed" }, { outcome: "do_not_call" }, { outcome: "number_not_in_use" }])
+    assert.equal(crm.canCallLead({ ...lead, ...fields }), false);
+});

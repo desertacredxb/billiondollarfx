@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { MessageCircle, Phone, Send, X } from "lucide-react";
 import WorkChat from "./WorkChat";
 import api from "../../lib/apiClient";
-import { buttonClass, cardClass, crmApi, crmError, dubaiTime, fieldClass, leadChatLinks, OUTCOME_LABELS, secondaryClass, type Agent, type BrowserDial, type Lead, type Replacement } from "../../lib/crm";
+import { canCallLead, buttonClass, cardClass, crmApi, crmError, dubaiTime, fieldClass, leadChatLinks, OUTCOME_LABELS, secondaryClass, type Agent, type BrowserDial, type Lead, type Replacement } from "../../lib/crm";
 
 type Outcome = keyof typeof OUTCOME_LABELS;
 type Activity = { _id: string; kind: "outcome" | "hashmi" | "indiavoice"; occurredAt: string; outcome?: Outcome; note?: string; attempted?: boolean;
@@ -48,7 +48,7 @@ export default function LeadDetails({ lead, owner, startAssignment = false, read
   const closed = !!outcome && closedOutcomes.has(outcome);
   const optedOut = lead.outcome === "do_not_call";
   const canLog = !owner && !readOnly && !optedOut && lead.outcome !== "number_not_in_use";
-  const canContact = canLog && lead.status !== "closed";
+  const canContact = canLog && canCallLead(lead);
   const chatLinks = canContact && leadChatLinks(lead.phone);
 
   useEffect(() => {
