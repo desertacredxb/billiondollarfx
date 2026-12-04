@@ -92,12 +92,17 @@ export default function CrmPage() {
   const team = owner || readOnly || reportOnly;
   const requestedIbSection = useCrmIbSection();
   const ibSection = owner || (!team && session?.permissions?.includes("crm")) ? requestedIbSection : null;
+  const canViewTeamBank = session?.role === "manager" && session.permissions.includes("crm") && session.permissions.includes("crm_data_bank");
+  const [personalBank, setPersonalBank] = useState(false);
+  const managerBank = canViewTeamBank && !personalBank && !ibSection;
+  const teamRecords = team || managerBank;
   const [ibAgent, setIbAgent] = useState("");
   const [ibSearch, setIbSearch] = useState("");
   const [ibSearchInput, setIbSearchInput] = useState("");
   const canAssign = Boolean(session) && !readOnly && !reportOnly;
   const [day, setDay] = useState(dubaiDate);
-  const [view, setView] = useState<View>("queue");
+  const [chosenView, setView] = useState<View | null>(null);
+  const view = chosenView ?? (managerBank ? "leads" : "queue");
   const [leadList, setLeadList] = useState<LeadList | "all">("all");
   const [queueType, setQueueType] = useState("all");
   const [boardLayout, setBoardLayout] = useState<"board" | "board_list">("board");
@@ -171,7 +176,7 @@ export default function CrmPage() {
     setLoading(true);
     setReadError("");
     const request = reportOnly ? Promise.resolve({ data: blank }) : api.get<LeadPage | { lanes: LeadLane[] }>(crmApi + "/leads", {
-      params: { view: requestedView, page, search, ...(requestedView === "queue" ? { queue: queueType } : {}), ...(requestedView === "board_list" && boardStage ? { stage: boardStage } : {}), ...(agentFilter ? { agent: agentFilter } : {}) }, signal: controller.signal,
+      params: { view: requestedView, page, search, ...(managerBank && { scope: "team" }), ...(requestedView === "queue" ? { queue: queueType } : {}), ...(requestedView === "board_list" && boardStage ? { stage: boardStage } : {}), ...(agentFilter ? { agent: agentFilter } : {}) }, signal: controller.signal,
     });
     request.then(data => {
       if (controller.signal.aborted) return;
@@ -190,7 +195,7 @@ export default function CrmPage() {
       if (!controller.signal.aborted) setReadError(crmError(error, "CRM could not load."));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [requestedView, queueType, boardStage, page, search, agentFilter, version, reportOnly, session?.email, contactRevision]);
+  }, [requestedView, queueType, boardStage, page, search, agentFilter, version, reportOnly, managerBank, session?.email, contactRevision]);
 
   useEffect(() => {
     if (!session) return;
@@ -200,7 +205,7 @@ export default function CrmPage() {
       if (document.hidden || reading) return;
       reading = true;
       try {
-        const { data } = await api.get<Overview>(crmApi + "/overview", { params: { day }, signal: controller.signal });
+        const { data } = await api.get<Overview>(crmApi + "/overview", { params: { day, ...(managerBank && { scope: "team" }) }, signal: controller.signal });
         if (!controller.signal.aborted) {
           setOverview(data);
           setCountsCheckedAt(new Date().toISOString());
@@ -212,7 +217,7 @@ export default function CrmPage() {
     void refreshCounts();
     const timer = day === dubaiDate() ? window.setInterval(refreshCounts, 15_000) : undefined;
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [day, session?.email, session?.role, version]);
+  }, [day, session?.email, session?.role, version, managerBank]);
 
   useEffect(() => {
     if (selected) detail.current?.scrollIntoView({ block: "nearest" });
@@ -336,9 +341,10 @@ export default function CrmPage() {
   const verified = agents.reduce((sum, agent) => sum + agent.verified, 0);
   const ready = agents.reduce((sum, agent) => sum + agent.ready, 0);
   const logged = agents.reduce((sum, agent) => sum + agent.logged, 0);
-  const agentNames = new Map(agents.map(agent => [agent.id, agent.name]));
-  const stock = team ? overview?.dataBank : overview?.myDataBank;
-  const stockCards = team ? [
+  const recordAgents = managerBank ? overview?.dataBankAgents || [] : agents;
+  const agentNames = new Map(recordAgents.map(agent => [agent.id, agent.name]));
+  const stock = teamRecords ? overview?.dataBank : overview?.myDataBank;
+  const stockCards = teamRecords ? [
     ["all", "Total leads", stock?.total, "View all leads"],
     ["unassigned", "Available to assign", overview?.dataBank?.available, "View available leads"],
   ] as const : [
@@ -358,6 +364,13 @@ export default function CrmPage() {
     setPage(1);
     openLead(null);
   }
+  function switchBank(personal: boolean) {
+    if (personal === personalBank) return;
+    setPersonalBank(personal);
+    setView(null); setLeadList("all"); setQueueType("all"); setBoardStage(""); setPage(1);
+    setAgentFilter(""); setSearch(""); setSearchInput(""); setLeads(blank); setLanes([]);
+    setLoading(true); setReadError(""); setAssignmentSearch(null); openLead(null);
+  }
   function openDataBank(list: LeadList | "all") {
     setSearch("");
     setSearchInput("");
@@ -375,8 +388,8 @@ export default function CrmPage() {
   const views: { id: View; name: string }[] = [
     { id: "queue", name: "Work queue" },
     { id: "board", name: "Lead board" },
-    { id: "leads", name: team ? "Data bank" : "My leads" },
-    { id: "clients", name: team ? "Clients" : "My clients" },
+    { id: "leads", name: teamRecords ? "Data bank" : "My leads" },
+    { id: "clients", name: teamRecords ? "Clients" : "My clients" },
   ];
   const listTitle = view !== "leads" || leadList === "all" ? null : leadList.startsWith("outcome_")
     ? OUTCOME_LABELS[leadList.slice(8) as keyof typeof OUTCOME_LABELS] : LEAD_LISTS[leadList as keyof typeof LEAD_LISTS];
@@ -386,7 +399,7 @@ export default function CrmPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 ref={pageHeading} className="scroll-mt-20 text-3xl font-semibold tracking-tight">{ibSection ? (owner ? "Team IB" : "My IB") : "BDFX CRM"}</h1>
-          {!ibSection && <p className="mt-2 text-sm text-slate-300">{owner ? "Assign leads, monitor callbacks and track verified calling progress." : reportOnly ? "View team calling activity and overdue follow-ups." : readOnly ? "View lead lists and team calling reports." : "Work your assigned leads and see your client conversions."}</p>}
+          {!ibSection && <p className="mt-2 text-sm text-slate-300">{managerBank ? "Manage leads and assignments across the team." : owner ? "Assign leads, monitor callbacks and track verified calling progress." : reportOnly ? "View team calling activity and overdue follow-ups." : readOnly ? "View lead lists and team calling reports." : "Work your assigned leads and see your client conversions."}</p>}
         </div>
         <div className="flex flex-wrap items-end gap-2">
           {!ibSection && (owner || delegateAssignments) && <button type="button" className={secondaryClass} aria-expanded={assignmentSearch !== null}
@@ -398,6 +411,10 @@ export default function CrmPage() {
           <button type="button" onClick={refresh} aria-label="Refresh CRM report" className={secondaryClass}><RefreshCw size={18} /></button>
         </div>
       </header>
+      {!ibSection && canViewTeamBank && <nav aria-label="CRM workspace" className="flex flex-wrap gap-2">
+        <button type="button" aria-pressed={managerBank} className={managerBank ? buttonClass : secondaryClass} onClick={() => switchBank(false)}>Team data management</button>
+        <button type="button" aria-pressed={personalBank} className={personalBank ? buttonClass : secondaryClass} onClick={() => switchBank(true)}>My calling workspace</button>
+      </nav>}
       {!ibSection && (owner || delegateAssignments) && assignmentSearch !== null && <TeamLeadAssignments key={assignmentSearch} initialSearch={assignmentSearch} onSaved={() => { openLead(null); refresh(); }} />}
       {!ibSection && (readError || actionError) && <p role="alert" className="rounded-lg border border-red-700/70 bg-red-950/50 p-3 text-sm text-red-200">{actionError || readError}</p>}
       {!ibSection && notice && <p role="status" className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{notice}</p>}
@@ -431,8 +448,8 @@ export default function CrmPage() {
           {!team && <Metric label="Connected calls" value={number.format(agents[0]?.connected || 0)} />}
         </section>
         <section className={cardClass} aria-labelledby="data-bank-stock">
-          <h2 className="text-lg font-semibold" id="data-bank-stock">{team ? "Current Data Bank" : "My Data Bank"}</h2>
-          <p className="mt-1 text-sm text-slate-400">{team ? "Current stock across all dates." : "Your currently assigned leads across all dates. Pending to call includes fresh leads awaiting their first call."}</p>
+          <h2 className="text-lg font-semibold" id="data-bank-stock">{teamRecords ? "Current Data Bank" : "My Data Bank"}</h2>
+          <p className="mt-1 text-sm text-slate-400">{teamRecords ? "Current stock across all dates." : "Your currently assigned leads across all dates. Pending to call includes fresh leads awaiting their first call."}</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {stockCards.map(([list, label, count, action]) =>
               <div key={list} className="rounded-lg border border-slate-700 p-3">
@@ -441,7 +458,7 @@ export default function CrmPage() {
                 {!reportOnly && <button type="button" className="mt-1 text-sm text-amber-200 underline" onClick={() => openDataBank(list)}>{action}</button>}
               </div>)}
           </div>
-          {team && overview.dataBank && <p className="mt-2 text-sm text-slate-400">Available for automatic distribution: {number.format(overview.dataBank.autoAvailable)}. Reserved for manual distribution: {number.format(overview.dataBank.available - overview.dataBank.autoAvailable)}.</p>}
+          {teamRecords && overview.dataBank && <p className="mt-2 text-sm text-slate-400">Available for automatic distribution: {number.format(overview.dataBank.autoAvailable)}. Reserved for manual distribution: {number.format(overview.dataBank.available - overview.dataBank.autoAvailable)}.</p>}
           <DataBankRemarks stock={stock} onOpen={reportOnly ? undefined : openDataBank} />
         </section>
         {day === dubaiDate() && countsCheckedAt && <p className="text-xs text-slate-400">{countsDelayed ? "Call totals delayed. Last checked " : "Dialer totals checked "}{new Date(countsCheckedAt).toLocaleTimeString("en-GB", { timeZone: "Asia/Dubai" })} Dubai · Refreshes every 15 seconds</p>}
@@ -506,9 +523,9 @@ export default function CrmPage() {
       {owner && <CallPay day={day} agents={agents} version={version} />}
       {manageLeadData && <LeadDistribution version={version} onSave={refresh} />}
       {canAssign && !owner && <WorkConnections owner={false} />}
-      {view === "clients" && !team && <AssignedUsers key={contactRevision} onOpen={openLead} version={version} />}
+      {view === "clients" && !teamRecords && <AssignedUsers key={contactRevision} onOpen={openLead} version={version} />}
       <div ref={detail}>
-        {selected && <LeadDetails figures={financials[selected.id]} key={selected.id + String(openAssignment)} startAssignment={openAssignment} lead={selected} owner={owner} agents={agents} readOnly={readOnly} browserDial={browserDial} allowNext={!team && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
+        {selected && <LeadDetails figures={financials[selected.id]} key={selected.id + String(openAssignment)} startAssignment={openAssignment} lead={selected} owner={owner} agents={agents} readOnly={readOnly || managerBank} teamBank={managerBank} browserDial={browserDial} allowNext={!teamRecords && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
           setSelected(current => current?.id === selected.id ? { ...current, ...fields } : current);
           refresh();
         }} onSaved={(next, outcome, replacement) => {
@@ -528,13 +545,13 @@ export default function CrmPage() {
           <nav className="flex flex-wrap items-end gap-2" aria-label="CRM views">
             {views.map(item => <button key={item.id} type="button" aria-pressed={view === item.id} className={view === item.id ? buttonClass : secondaryClass}
               onClick={() => changeView(item.id)}>{item.name}</button>)}
-            {!team && <button type="button" className={secondaryClass} onClick={() => changeView("leads", "follow_ups")}>My follow-ups</button>}
+            {!teamRecords && <button type="button" className={secondaryClass} onClick={() => changeView("leads", "follow_ups")}>My follow-ups</button>}
             <label className="block text-xs text-slate-300">Lead list
               <select className={fieldClass + " mt-1"} value={view === "leads" ? leadList : ""}
                 onChange={event => changeView("leads", event.target.value as LeadList | "all")}>
                 <option value="" disabled>Choose a list</option>
                 <option value="all">All leads</option>
-                {Object.entries(LEAD_LISTS).filter(([id]) => team ? id !== "pending_to_call" : id !== "unassigned").map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                {Object.entries(LEAD_LISTS).filter(([id]) => teamRecords ? id !== "pending_to_call" : id !== "unassigned").map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 <optgroup label="Saved call outcome">{Object.entries(OUTCOME_LABELS).map(([id, label]) =>
                   <option key={id} value={"outcome_" + id}>{label}</option>)}</optgroup>
               </select>
@@ -546,9 +563,9 @@ export default function CrmPage() {
             </label>}
           </nav>
           <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); setSearch(searchInput.trim()); setPage(1); openLead(null); }}>
-            {team && <label className="block text-xs text-slate-300">Assigned agent
+            {teamRecords && <label className="block text-xs text-slate-300">Assigned agent
               <select className={fieldClass + " mt-1"} value={agentFilter} onChange={event => { setAgentFilter(event.target.value); setPage(1); openLead(null); }}>
-                <option value="">All agents</option>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                <option value="">All agents</option>{recordAgents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
               </select>
             </label>}
             <label className="block text-xs text-slate-300">Search by name, phone, email or Lead ID
@@ -558,7 +575,7 @@ export default function CrmPage() {
           </form>
         </div>
         {view === "board" && <div className="mt-5 flex flex-wrap items-center gap-2">
-          <h2 className="mr-auto text-lg font-semibold">{team ? "Assigned leads" : "My assigned leads"}</h2>
+          <h2 className="mr-auto text-lg font-semibold">{teamRecords ? "Assigned leads" : "My assigned leads"}</h2>
           <button type="button" aria-pressed={boardLayout === "board"} className={boardLayout === "board" ? buttonClass : secondaryClass} onClick={() => showBoard("board")}>Board</button>
           <button type="button" aria-pressed={boardLayout === "board_list"} className={boardLayout === "board_list" ? buttonClass : secondaryClass} onClick={() => showBoard("board_list")}>List</button>
           {boardLayout === "board_list" && <select aria-label="Filter by lead stage" className={fieldClass + " sm:w-auto"} value={boardStage} onChange={e => showBoard("board_list", e.target.value as BoardStage | "")}>
@@ -566,18 +583,18 @@ export default function CrmPage() {
             {Object.entries(BOARD_STAGES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>}
         </div>}
-        {!team && view === "queue" && !loading && !readError && leads.rows.length > 0 && !selected && <button type="button" className={buttonClass + " mt-4"} onClick={() => openLead(leads.rows[0])}>Open next lead</button>}
+        {!teamRecords && view === "queue" && !loading && !readError && leads.rows.length > 0 && !selected && <button type="button" className={buttonClass + " mt-4"} onClick={() => openLead(leads.rows[0])}>Open next lead</button>}
         {view === "clients" && <>{team ? <IbReferrals key={[contactRevision, session?.email, agentFilter, search, day].join("|")} day={day} agent={agentFilter} search={search} owner={owner} team={team} version={version} /> : <a className={secondaryClass} href="#ib-clients">View my IB referrals</a>}
           <h2 className="text-lg font-semibold">Clients linked to CRM leads</h2></>}
         {listTitle && <h2 className="mt-4 text-base font-semibold">{listTitle}{!loading && !readError && <span className="ml-2 text-sm font-normal text-slate-300">{number.format(leads.total)} leads</span>}</h2>}
         {loading ? <p role="status" className="mt-4 text-sm text-slate-300">Loading CRM records…</p> : readError ? null :
-          requestedView === "board" ? <LeadBoard figures={financials} lanes={lanes} agentNames={team ? agentNames : undefined} onOpen={openLead} onStage={stage => showBoard("board_list", stage)} /> :
+          requestedView === "board" ? <LeadBoard figures={financials} lanes={lanes} agentNames={teamRecords ? agentNames : undefined} onOpen={openLead} onStage={stage => showBoard("board_list", stage)} /> :
           leads.rows.length === 0 ? <p className="mt-4 text-sm text-slate-300">{view === "queue" ? "No leads or callbacks are due in this queue." : view === "clients" ? "No verified clients linked to these leads yet." : "No leads match this view."}</p> :
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="text-xs text-slate-300"><tr>
                 <th scope="col" className="px-3 py-2">Lead</th>
-                {team && <th scope="col" className="px-3 py-2">Agent</th>}
+                {teamRecords && <th scope="col" className="px-3 py-2">Agent</th>}
                 <th scope="col" className="px-3 py-2">Source</th>
                 <th scope="col" className="px-3 py-2">{view === "clients" ? "Conversion" : "Status"}</th>
                 <FinancialHeaders /><th scope="col" className="px-3 py-2">Callback · Dubai</th>
@@ -589,7 +606,7 @@ export default function CrmPage() {
                   <p className="text-xs font-normal text-slate-300">{lead.phone}</p>
                   <p className="break-all text-xs font-normal text-slate-400">{lead.leadId}</p>
                 </th>
-                {team && <td className="px-3 py-3">{lead.assignmentPending ? "Awaiting " + lead.originalAgent : lead.assignedTo ? agentNames.get(lead.assignedTo) || "Inactive agent" : "Unassigned"}</td>}
+                {teamRecords && <td className="px-3 py-3">{lead.assignmentPending ? "Awaiting " + lead.originalAgent : lead.assignedTo ? agentNames.get(lead.assignedTo) || "Inactive agent" : "Unassigned"}</td>}
                 <td className="px-3 py-3">
                   {lead.source}
                   {lead.registeredAt && <p className="mt-1 text-xs text-slate-300">{lead.source === "Website registration" ? "" : "Registered · "}{dubaiTime(lead.registeredAt)}</p>}
@@ -598,7 +615,7 @@ export default function CrmPage() {
                   {lead.outcome && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <p className="mt-1 text-xs text-slate-300">{OUTCOME_LABELS[lead.outcome]}</p>}
                 </td>
                 <FinancialCells row={financials[lead.id]} /><td className="whitespace-nowrap px-3 py-3">{lead.followUpAt ? dubaiTime(lead.followUpAt) : "—"}</td>
-                <td className="whitespace-nowrap px-3 py-3"><button type="button" className={secondaryClass} onClick={() => openLead(lead)}>{team || !canCallLead(lead) ? "View" : "Open to call"}</button>{(owner || delegateAssignments) && lead.status !== "closed" && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <button type="button" className={secondaryClass + " ml-2"} onClick={() => owner ? openLead(lead, true) : showAssignments(lead)}>Assign to</button>}</td>
+                <td className="whitespace-nowrap px-3 py-3"><button type="button" className={secondaryClass} onClick={() => openLead(lead)}>{teamRecords || !canCallLead(lead) ? "View" : "Open to call"}</button>{(owner || delegateAssignments) && lead.status !== "closed" && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <button type="button" className={secondaryClass + " ml-2"} onClick={() => owner ? openLead(lead, true) : showAssignments(lead)}>Assign to</button>}</td>
               </tr>)}</tbody>
             </table>
           </div>}

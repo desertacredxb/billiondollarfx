@@ -54,6 +54,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
   let effects;
   const state = [];
   const requests = [];
+  const reads = [];
   const hooks = {
     useState(initial) {
       const key = cursor++;
@@ -64,6 +65,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     useRef() { return { current: null }; },
   };
   const pageApi = { async get(url, { params }) {
+    reads.push({ url, params });
     if (url.endsWith("/overview")) return { data: { agents: [], day: params.day, ...bank } };
     requests.push([params.view, params.page]);
     return { data: { rows: [lead], page: params.page, limit: 50, total: 301 } };
@@ -96,7 +98,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
   const click = (tree, label) => find(tree, node => node.type === "button" && node.props.children === label).props.onClick();
 
   async function loadOverview() { effects[2](); await new Promise(setImmediate); }
-  return { render, loadRows, loadOverview, select, click, requests };
+  return { render, loadRows, loadOverview, select, click, requests, reads };
 }
 
 test("a selected lead list stays selected when Data bank is opened again", async () => {
@@ -153,6 +155,39 @@ test("My Data Bank displays the caller's stock, remarks and pending-lead drill-d
   render();
   await loadRows();
   assert.deepEqual(requests, [["pending_to_call", 1], ["outcome_no_answer", 1], ["leads", 1]]);
+});
+
+test("a data manager starts in the team bank and can switch to their own calling queue", async t => {
+  const { window: oldWindow, document: oldDocument } = global;
+  global.window = { setInterval() {}, clearInterval() {} };
+  global.document = { hidden: false, getElementById() { return null; } };
+  t.after(() => { global.window = oldWindow; global.document = oldDocument; });
+  const all = { total: 1200, available: 350, autoAvailable: 210 };
+  const own = { total: 20, pendingToCall: 4 };
+  const { render, loadRows, loadOverview, click, reads } = crmPageHarness(
+    { role: "manager", email: "manager@example.test", permissions: ["crm", "crm_assign", "crm_data_bank", "crm_lead_data"] },
+    { dataBank: all, myDataBank: own, dataBankAgents: [{ id: "agent-b", name: "Agent B" }] });
+  render(); await loadOverview(); await loadRows();
+  assert.equal(reads[0].params.scope, "team");
+  assert.equal(reads[1].params.scope, "team");
+  assert.equal(reads[1].params.view, "leads");
+  const tree = render();
+  const card = node => find(node, item => item.props["aria-labelledby"] === "data-bank-stock");
+  assert.match(renderToStaticMarkup(card(tree)), /Current Data Bank[\s\S]*1,200[\s\S]*350/);
+  assert.ok(find(tree, item => item.type === "option" && item.props.children === "Agent B"));
+  assert.ok(find(tree, item => item.props.id === "crm-import"));
+  click(card(tree), "View available leads");
+  render(); await loadRows();
+  assert.equal(reads.at(-1).params.view, "unassigned");
+  click(render(), "My calling workspace");
+  render(); await loadRows();
+  assert.equal(reads.at(-1).params.scope, undefined);
+  assert.equal(reads.at(-1).params.view, "queue");
+  assert.match(renderToStaticMarkup(card(render())), /My Data Bank/);
+  click(render(), "Team data management");
+  render(); await loadRows();
+  assert.equal(reads.at(-1).params.scope, "team");
+  assert.equal(reads.at(-1).params.view, "leads");
 });
 
 test("each latest remark opens its matching lead list and report-only users see counts", () => {

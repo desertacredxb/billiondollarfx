@@ -77,6 +77,7 @@ export type Overview = {
   target: number;
   owner: boolean;
   dataBank?: (DataBankSummary & { available: number; autoAvailable: number }) | null;
+  dataBankAgents?: { id: string; name: string }[];
   myDataBank?: (DataBankSummary & { pendingToCall: number }) | null;
   pending: number | null;
   agents: Agent[];
