@@ -131,6 +131,14 @@ export default function CrmPage() {
   const [openAssignment, setOpenAssignment] = useState(false);
   const delegateAssignments = session?.permissions?.includes("crm_assign") === true && !owner;
   const [assignmentSearch, setAssignmentSearch] = useState<string | null>(null);
+  const contactRevision = session?.contactRevision || 0;
+  const [shownRevision, setShownRevision] = useState(contactRevision);
+  if (shownRevision !== contactRevision) {
+    setShownRevision(contactRevision);
+    openLead(null); setLeads(blank); setLanes([]); setLoading(true);
+    setSearchInput(""); setSearch(""); setIbSearch(""); setIbSearchInput("");
+    setAssignmentSearch(null); setNotice(""); setActionError(""); setPage(1);
+  }
   function showAssignments(lead: Lead) {
     setAssignmentSearch(lead.leadId);
     requestAnimationFrame(() => document.getElementById("team-lead-assignments")?.scrollIntoView({ block: "start" }));
@@ -177,7 +185,7 @@ export default function CrmPage() {
       if (!controller.signal.aborted) setReadError(crmError(error, "CRM could not load."));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [requestedView, queueType, boardStage, page, search, agentFilter, version, reportOnly, session?.email]);
+  }, [requestedView, queueType, boardStage, page, search, agentFilter, version, reportOnly, session?.email, contactRevision]);
 
   useEffect(() => {
     if (!session) return;
@@ -387,7 +395,7 @@ export default function CrmPage() {
       {!ibSection && (readError || actionError) && <p role="alert" className="rounded-lg border border-red-700/70 bg-red-950/50 p-3 text-sm text-red-200">{actionError || readError}</p>}
       {!ibSection && notice && <p role="status" className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{notice}</p>}
       {!ibSection && countsDelayed && (!overview || overview.day !== day) && <p role="status" className="text-sm text-amber-200">Dialer totals could not be refreshed for this date.</p>}
-      {sipUser && <BrowserPhone key={[session?.email, sipUser].join(":")} user={sipUser} controls={headset} activeCallOnly={!!ibSection} />}
+      {sipUser && <BrowserPhone key={[session?.email, sipUser].join(":")} user={sipUser} controls={headset} contactRevision={contactRevision} activeCallOnly={!!ibSection} />}
       {ibSection ? <>
         <nav aria-label="IB dashboard sections" className="flex flex-wrap gap-2">
           {ibMenu.map(item => <a key={item.id} href={"#" + item.id} aria-current={ibSection === item.id ? "page" : undefined}
@@ -403,8 +411,8 @@ export default function CrmPage() {
               onChange={e => setIbSearchInput(e.target.value)} /></label><button className={secondaryClass}>Search</button>
           </form>}
         </div>
-        {ibSection === "ib-dashboard" && (owner || session?.permissions.includes("ib_funding_view")) && <IbReportDirectory />}
-        <IbReferrals key={[session?.email, ibAgent, ibSection, ibSection === "ib-clients" ? ibSearch : "", day].join("|")}
+        {ibSection === "ib-dashboard" && (owner || session?.permissions.includes("ib_funding_view")) && <IbReportDirectory key={contactRevision} />}
+        <IbReferrals key={[contactRevision, session?.email, ibAgent, ibSection, ibSection === "ib-clients" ? ibSearch : "", day].join("|")}
           section={ibSection} day={day} agent={owner ? ibAgent : ""} search={ibSection === "ib-clients" ? ibSearch : ""} owner={owner} team={team} version={version} />
       </> : <>
       {overview && overview.day === day && <>
@@ -491,7 +499,7 @@ export default function CrmPage() {
       {owner && <CallPay day={day} agents={agents} version={version} />}
       {owner && <LeadDistribution agents={agents} version={version} onSave={refresh} />}
       {canAssign && !owner && <WorkConnections owner={false} />}
-      {view === "clients" && !team && <AssignedUsers onOpen={openLead} version={version} />}
+      {view === "clients" && !team && <AssignedUsers key={contactRevision} onOpen={openLead} version={version} />}
       <div ref={detail}>
         {selected && <LeadDetails key={selected.id + String(openAssignment)} startAssignment={openAssignment} lead={selected} owner={owner} agents={agents} readOnly={readOnly} browserDial={browserDial} allowNext={!team && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
           setSelected(current => current?.id === selected.id ? { ...current, ...fields } : current);
@@ -552,7 +560,7 @@ export default function CrmPage() {
           </select>}
         </div>}
         {!team && view === "queue" && !loading && !readError && leads.rows.length > 0 && !selected && <button type="button" className={buttonClass + " mt-4"} onClick={() => openLead(leads.rows[0])}>Open next lead</button>}
-        {view === "clients" && <>{team ? <IbReferrals key={[session?.email, agentFilter, search, day].join("|")} day={day} agent={agentFilter} search={search} owner={owner} team={team} version={version} /> : <a className={secondaryClass} href="#ib-clients">View my IB referrals</a>}
+        {view === "clients" && <>{team ? <IbReferrals key={[contactRevision, session?.email, agentFilter, search, day].join("|")} day={day} agent={agentFilter} search={search} owner={owner} team={team} version={version} /> : <a className={secondaryClass} href="#ib-clients">View my IB referrals</a>}
           <h2 className="text-lg font-semibold">Clients linked to CRM leads</h2></>}
         {listTitle && <h2 className="mt-4 text-base font-semibold">{listTitle}{!loading && !readError && <span className="ml-2 text-sm font-normal text-slate-300">{number.format(leads.total)} leads</span>}</h2>}
         {loading ? <p role="status" className="mt-4 text-sm text-slate-300">Loading CRM records…</p> : readError ? null :
@@ -595,7 +603,7 @@ export default function CrmPage() {
           <p>{number.format(leads.total)} records · Page {leads.page} of {Math.max(1, Math.ceil(leads.total / leads.limit))}</p>
         </nav>}
       </section>}
-      {browserDial && <DialPad browserDial={browserDial} />}
+      {browserDial && <DialPad key={contactRevision} browserDial={browserDial} />}
 
       {canAssign && !owner && <CallAssistant />}
       </>}

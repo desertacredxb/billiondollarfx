@@ -15,6 +15,7 @@ export default function AdminDashboardLayout({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [session, setSession] = useState<AdminSession | null>(null);
+  const [visibilityPending, setVisibilityPending] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
   useEffect(() => {
@@ -24,18 +25,43 @@ export default function AdminDashboardLayout({
       router.replace("/admin-login");
       return;
     }
-    fetch(`${process.env.NEXT_PUBLIC_API_BASE}/api/auth/admin/session`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
-      .then(response => {
-        if (!response.ok) throw new Error("Administrator sign in required");
-        return response.json();
-      }).then(data => {
-        if (active) setSession(data);
-      }).catch(() => {
+    const controller = new AbortController();
+    let busy = false;
+    let signedIn = false;
+    let timer: number | undefined;
+    async function verify() {
+      if (busy || !active || (signedIn && document.hidden)) return;
+      busy = true;
+      try {
+        const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE}/api/auth/admin/session`, {
+          headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
+        });
+        if (response.status === 401 || response.status === 403) {
+          if (active) { setSession(null); localStorage.removeItem("adminToken"); router.replace("/admin-login"); }
+          return;
+        }
+        if (!response.ok) throw new Error("Unable to check contact access");
+        const data: AdminSession = await response.json();
         if (!active) return;
-        localStorage.removeItem("adminToken");
-        router.replace("/admin-login");
-      });
-    return () => { active = false; };
+        setVisibilityPending(false);
+        setSession(old => old && JSON.stringify(old) === JSON.stringify(data) ? old : data);
+        if (!signedIn && data.role === "manager") timer = window.setInterval(verify, 5000);
+        signedIn = true;
+      } catch {
+        if (active) {
+          setVisibilityPending(true);
+          if (!signedIn && timer === undefined) timer = window.setTimeout(() => { timer = undefined; void verify(); }, 5000);
+        }
+      } finally { busy = false; }
+    }
+    void verify();
+    window.addEventListener("focus", verify);
+    document.addEventListener("visibilitychange", verify);
+    return () => {
+      active = false; controller.abort(); window.clearInterval(timer);
+      window.removeEventListener("focus", verify);
+      document.removeEventListener("visibilitychange", verify);
+    };
   }, [router]);
   useEffect(() => {
     if (session && !canAccessAdminPath(session, pathname)) router.replace(adminHome(session));
@@ -43,7 +69,9 @@ export default function AdminDashboardLayout({
   if (!session || !canAccessAdminPath(session, pathname)) return <main className="min-h-screen bg-black text-white grid place-items-center" role="status">Checking administrator session…</main>;
 
   return (
-    <AdminSessionContext.Provider value={session}><div className="flex h-screen bg-[#000000] text-white">
+    <AdminSessionContext.Provider value={session}>
+      {visibilityPending && <div role="status" className="p-6 text-white">Checking contact access…</div>}
+      <div className={visibilityPending ? "hidden" : "flex h-screen bg-[#000000] text-white"}>
       <Toaster position="top-right" />
       {/* Mobile Topbar */}
       <div className="md:hidden fixed top-0 left-0 right-0 z-30">
@@ -61,8 +89,9 @@ export default function AdminDashboardLayout({
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto pt-16 md:pt-0">
-        <main className="p-6 min-h-screen">{children}</main>
+        <main key={pathname === "/crm" ? "crm" : session.contactRevision || 0} className="p-6 min-h-screen">{children}</main>
       </div>
-    </div></AdminSessionContext.Provider>
+      </div>
+    </AdminSessionContext.Provider>
   );
 }

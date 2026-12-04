@@ -33,13 +33,15 @@ function ring(context: AudioContext) {
   return () => { window.clearInterval(timer); tone.stop(); tone.disconnect(); volume.disconnect(); };
 }
 
-export default function BrowserPhone({ user, controls, activeCallOnly = false }: { user: string; controls: Ref<PhoneControls>; activeCallOnly?: boolean }) {
+export default function BrowserPhone({ user, controls, contactRevision = 0, activeCallOnly = false }: { user: string; controls: Ref<PhoneControls>; contactRevision?: number; activeCallOnly?: boolean }) {
   const [connection, setConnection] = useState<"offline" | "connecting" | "ready">("offline");
   const [message, setMessage] = useState("");
   const [phase, setPhase] = useState<"idle" | "dialing" | "answered" | "ending">("idle");
   const [muted, setMuted] = useState(false);
   const [hold, setHold] = useState<"off" | "holding" | "on" | "resuming">("off");
   const [playBlocked, setPlayBlocked] = useState(false);
+  const dialRevision = useRef(contactRevision);
+  const visibleMessage = contactRevision === dialRevision.current ? message : message.replace(/\+\d{7,15}/g, "••••••");
   const password = useRef<HTMLInputElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const context = useRef<AudioContext | null>(null);
@@ -183,6 +185,7 @@ export default function BrowserPhone({ user, controls, activeCallOnly = false }:
       if (attempt.current !== call) return;
       if (!/^\+[1-9]\d{6,14}$/.test(data.phone)) throw new Error("Invalid assigned number.");
       call.invited = true;
+      dialRevision.current = contactRevision;
       setMessage("Dialing " + data.phone);
       await client.call("sip:" + data.phone.slice(1) + "@" + domain, { earlyMedia: true }, {
         requestDelegate: {
@@ -263,7 +266,7 @@ export default function BrowserPhone({ user, controls, activeCallOnly = false }:
       </label>
       <button className={buttonClass}>Connect headset</button>
     </form>}
-    {message && <p role="status" className="mt-2 text-sm">{message}</p>}
+    {message && <p role="status" className="mt-2 text-sm">{visibleMessage}</p>}
     {phase !== "idle" && <div className="mt-2 flex flex-wrap gap-2">
       {phase === "answered" && <>
         <button type="button" onClick={toggleMute} className={secondaryClass}>{muted ? "Unmute" : "Mute"}</button>
