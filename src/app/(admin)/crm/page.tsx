@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ibMenu, useCrmIbSection } from "../../../../lib/crmIbMenu";
+import IbReportDirectory from "../../../../components/crm/IbReportDirectory";
 import IbReferrals from "../../../../components/crm/IbReferrals";
 import { Phone, RefreshCw, Upload } from "lucide-react";
 import api from "../../../../lib/apiClient";
@@ -15,6 +16,7 @@ import LeadDistribution from "../../../../components/crm/LeadDistribution";
 import BrowserPhone, { type PhoneControls } from "../../../../components/crm/BrowserPhone";
 import DialPad from "../../../../components/crm/DialPad";
 import OwnerChannels from "../../../../components/crm/OwnerChannels";
+import { AssignedUsers } from "../../../../components/crm/UserAssignments";
 import WorkConnections from "../../../../components/crm/WorkConnections";
 import CallAssistant from "../../../../components/crm/CallAssistant";
 import { importBatches, readCrmFile } from "../../../../lib/crmImport";
@@ -125,7 +127,9 @@ export default function CrmPage() {
   const advanceAfter = useRef<string | null>(null);
   const [countsCheckedAt, setCountsCheckedAt] = useState("");
   const [countsDelayed, setCountsDelayed] = useState(false);
-  function openLead(lead: Lead | null) {
+  const [openAssignment, setOpenAssignment] = useState(false);
+  function openLead(lead: Lead | null, assign = false) {
+    setOpenAssignment(assign);
     activeLead.current = lead?.id ?? null;
     advanceAfter.current = null;
     setSelected(lead);
@@ -389,6 +393,7 @@ export default function CrmPage() {
               onChange={e => setIbSearchInput(e.target.value)} /></label><button className={secondaryClass}>Search</button>
           </form>}
         </div>
+        {ibSection === "ib-dashboard" && (owner || session?.permissions.includes("ib_funding_view")) && <IbReportDirectory />}
         <IbReferrals key={[session?.email, ibAgent, ibSection, ibSection === "ib-clients" ? ibSearch : "", day].join("|")}
           section={ibSection} day={day} agent={owner ? ibAgent : ""} search={ibSection === "ib-clients" ? ibSearch : ""} owner={owner} team={team} version={version} />
       </> : <>
@@ -476,8 +481,9 @@ export default function CrmPage() {
       {owner && <CallPay day={day} agents={agents} version={version} />}
       {owner && <LeadDistribution agents={agents} version={version} onSave={refresh} />}
       {canAssign && !owner && <WorkConnections owner={false} />}
+      {view === "clients" && !team && <AssignedUsers />}
       <div ref={detail}>
-        {selected && <LeadDetails key={selected.id} lead={selected} owner={owner} agents={agents} readOnly={readOnly} browserDial={browserDial} allowNext={!team && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
+        {selected && <LeadDetails key={selected.id + String(openAssignment)} startAssignment={openAssignment} lead={selected} owner={owner} agents={agents} readOnly={readOnly} browserDial={browserDial} allowNext={!team && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
           setSelected(current => current?.id === selected.id ? { ...current, ...fields } : current);
           refresh();
         }} onSaved={(next, outcome, replacement) => {
@@ -567,7 +573,7 @@ export default function CrmPage() {
                   {lead.outcome && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <p className="mt-1 text-xs text-slate-300">{OUTCOME_LABELS[lead.outcome]}</p>}
                 </td>
                 <td className="whitespace-nowrap px-3 py-3">{lead.followUpAt ? dubaiTime(lead.followUpAt) : "—"}</td>
-                <td className="whitespace-nowrap px-3 py-3"><button type="button" className={secondaryClass} onClick={() => openLead(lead)}>{team || view === "clients" || lead.status === "closed" || lead.outcome === "do_not_call" ? "View" : "Open to call"}</button></td>
+                <td className="whitespace-nowrap px-3 py-3"><button type="button" className={secondaryClass} onClick={() => openLead(lead)}>{team || view === "clients" || lead.status === "closed" || lead.outcome === "do_not_call" ? "View" : "Open to call"}</button>{owner && lead.status !== "closed" && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <button type="button" className={secondaryClass + " ml-2"} onClick={() => openLead(lead, true)}>Assign to</button>}</td>
               </tr>)}</tbody>
             </table>
           </div>}

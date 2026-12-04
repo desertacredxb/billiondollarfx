@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import { authenticatedFetch } from "../lib/apiClient";
 
+import { AccountBalances, useIbBalances, type BalanceScope } from "./IbTradingBalances";
+
 type Cashflow = { deposit: number | null; withdrawal: number | null; net: number | null };
 type Client = Cashflow & {
-  name: string; email: string; accounts: string[]; lots: number | null; symbols: string[] | null; paymentRecordsOnly: boolean;
+  id: string; name: string; email: string; accounts: string[]; lots: number | null; symbols: string[] | null; paymentRecordsOnly: boolean;
 };
 type Report = { clients: Client[]; totals: Cashflow; paymentRecordsOnly: boolean };
 
@@ -16,17 +18,21 @@ const cell = "px-3 py-2";
 const numeric = cell + " text-right tabular-nums whitespace-nowrap";
 const netColor = (value: number | null) => value != null && value < 0 ? " text-red-300" : "";
 
-export default function AdminIbFunding({ ibId }: { ibId: string }) {
+export default function AdminIbFunding({ ibId = "", scope = "admin" }: { ibId?: string; scope?: BalanceScope }) {
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const balances = useIbBalances(report?.clients || [], scope, revision, ibId);
   useEffect(() => {
     const controller = new AbortController();
     setReport(null);
     setError("");
     async function load() {
       try {
-        const res = await authenticatedFetch(process.env.NEXT_PUBLIC_API_BASE + "/api/ib/" + encodeURIComponent(ibId) + "/funding-report",
+        const path = scope === "admin" ? "/api/ib/" + encodeURIComponent(ibId) + "/funding-report"
+          : scope === "staff" ? "/api/crm/my-ib/funding" : scope === "portal" ? "/api/ib/connections/funding"
+          : "/api/crm/ib-reports/" + encodeURIComponent(ibId) + "/funding";
+        const res = await authenticatedFetch(process.env.NEXT_PUBLIC_API_BASE + path,
           { signal: controller.signal, cache: "no-store" });
         if (!res.ok) throw new Error(res.status === 403 ? "Client, IB and finance access are required to view this report." : "Unable to load this IB report.");
         const data: Report = await res.json();
@@ -38,7 +44,7 @@ export default function AdminIbFunding({ ibId }: { ibId: string }) {
     }
     void load();
     return () => controller.abort();
-  }, [ibId, revision]);
+  }, [ibId, scope, revision]);
 
   return <section aria-label="IB client funding">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -58,9 +64,9 @@ export default function AdminIbFunding({ ibId }: { ibId: string }) {
       {report.paymentRecordsOnly && <p className="mt-2 text-sm text-amber-200">* An unreconciled MT5 history uses confirmed payment credits where available. Totals with these credits may exclude manual deposits.</p>}
       {report.clients.length === 0 ? <p className="mt-4">No clients connected to this IB.</p> : <>
         <div className="mt-4 space-y-3 md:hidden">
-          {report.clients.map(c => <article key={c.email} className="rounded-lg border border-gray-600 p-3">
+          {report.clients.map(c => <article key={c.id} className="rounded-lg border border-gray-600 p-3">
             <h4 className="font-semibold">{c.name}</h4><p className="break-all text-xs text-gray-300">{c.email}</p>
-            <p className="mt-1 text-sm">Live trading IDs · {c.accounts.join(", ") || "—"}</p>
+            <div className="mt-2 text-sm"><strong>Trading ID · Balance (USD)</strong>{c.accounts.length ? c.accounts.map(login => <div key={login} className="flex justify-between gap-2"><span>{login}</span><AccountBalances id={c.id} accounts={[login]} balances={balances} /></div>) : <p>Pending</p>}</div>
             <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-sm">
               {columns.map(([key, label]) => <div key={key} className="contents"><dt>{label}</dt>
                 <dd className={"text-right tabular-nums" + (key === "net" ? netColor(c.net) : "")}>{amount(c[key])}{c.paymentRecordsOnly && key !== "withdrawal" ? "*" : ""}</dd></div>)}
@@ -71,11 +77,11 @@ export default function AdminIbFunding({ ibId }: { ibId: string }) {
         </div>
         <div className="mt-4 hidden overflow-x-auto md:block"><table className="w-full text-left text-sm">
           <thead className="bg-[#111827] text-gray-300"><tr>
-            <th className={cell}>Client name</th><th className={cell}>Email</th><th className={cell}>Live trading IDs</th>
+            <th className={cell}>Client name</th>{scope !== "portal" && <th className={cell}>Email</th>}<th className={cell}>Trading ID</th><th className={numeric}>Balance (USD)</th>
             {columns.map(([key,label]) => <th className={numeric} key={key}>{label}</th>)}
             <th className={cell}>Symbols this month</th><th className={numeric}>Lots this month</th>
-          </tr></thead><tbody>{report.clients.map(c => <tr key={c.email} className="border-b border-gray-700">
-            <th scope="row" className={cell}>{c.name}</th><td className={cell}>{c.email}</td><td className={cell}>{c.accounts.join(", ") || "—"}</td>
+          </tr></thead><tbody>{report.clients.map(c => <tr key={c.id} className="border-b border-gray-700">
+            <th scope="row" className={cell}>{c.name}</th>{scope !== "portal" && <td className={cell}>{c.email}</td>}<td className={cell}>{c.accounts.length ? <ul className="space-y-1">{c.accounts.map(id => <li key={id}>{id}</li>)}</ul> : "Pending"}</td><td className={numeric}><AccountBalances id={c.id} accounts={c.accounts} balances={balances} /></td>
             {columns.map(([key]) => <td key={key} className={numeric + (key === "net" ? netColor(c.net) : "")}>{amount(c[key])}{c.paymentRecordsOnly && key !== "withdrawal" ? "*" : ""}</td>)}
             <td className={cell}>{c.symbols?.join(", ") || (c.symbols ? "—" : "Unavailable")}</td><td className={numeric}>{c.lots?.toFixed(2) ?? "Unavailable"}</td>
           </tr>)}</tbody>
