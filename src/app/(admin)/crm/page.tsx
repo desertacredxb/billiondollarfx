@@ -21,7 +21,7 @@ import TeamLeadAssignments from "../../../../components/crm/TeamLeadAssignments"
 import WorkConnections from "../../../../components/crm/WorkConnections";
 import CallAssistant from "../../../../components/crm/CallAssistant";
 import { importBatches, readCrmFile } from "../../../../lib/crmImport";
-import {
+import { canCallLead,
   buttonClass, cardClass, crmApi, crmError, dubaiDate, dubaiTime, fieldClass,
   BOARD_STAGES, OUTCOME_LABELS, type BrowserDial, type BoardStage, type LeadLane, LEAD_LISTS, secondaryClass, STATUS_LABELS, type Agent, type Lead, type LeadPage, type Overview,
 } from "../../../../lib/crm";
@@ -491,7 +491,7 @@ export default function CrmPage() {
       {owner && <CallPay day={day} agents={agents} version={version} />}
       {owner && <LeadDistribution agents={agents} version={version} onSave={refresh} />}
       {canAssign && !owner && <WorkConnections owner={false} />}
-      {view === "clients" && !team && <AssignedUsers />}
+      {view === "clients" && !team && <AssignedUsers onOpen={openLead} version={version} />}
       <div ref={detail}>
         {selected && <LeadDetails key={selected.id + String(openAssignment)} startAssignment={openAssignment} lead={selected} owner={owner} agents={agents} readOnly={readOnly} browserDial={browserDial} allowNext={!team && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
           setSelected(current => current?.id === selected.id ? { ...current, ...fields } : current);
@@ -583,7 +583,7 @@ export default function CrmPage() {
                   {lead.outcome && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <p className="mt-1 text-xs text-slate-300">{OUTCOME_LABELS[lead.outcome]}</p>}
                 </td>
                 <td className="whitespace-nowrap px-3 py-3">{lead.followUpAt ? dubaiTime(lead.followUpAt) : "—"}</td>
-                <td className="whitespace-nowrap px-3 py-3"><button type="button" className={secondaryClass} onClick={() => openLead(lead)}>{team || view === "clients" || lead.status === "closed" || lead.outcome === "do_not_call" ? "View" : "Open to call"}</button>{(owner || delegateAssignments) && lead.status !== "closed" && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <button type="button" className={secondaryClass + " ml-2"} onClick={() => owner ? openLead(lead, true) : showAssignments(lead)}>Assign to</button>}</td>
+                <td className="whitespace-nowrap px-3 py-3"><button type="button" className={secondaryClass} onClick={() => openLead(lead)}>{team || !canCallLead(lead) ? "View" : "Open to call"}</button>{(owner || delegateAssignments) && lead.status !== "closed" && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <button type="button" className={secondaryClass + " ml-2"} onClick={() => owner ? openLead(lead, true) : showAssignments(lead)}>Assign to</button>}</td>
               </tr>)}</tbody>
             </table>
           </div>}

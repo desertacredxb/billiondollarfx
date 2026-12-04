@@ -102,6 +102,10 @@ export type Lead = {
   client?: { id: string; name: string; registeredAt: string; kycApproved: boolean; firstDeposit: boolean };
 };
 
+export function canCallLead(lead: Lead) {
+  return lead.status !== "closed" && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use";
+}
+
 export const BOARD_STAGES = {
   new: "New", follow_up: "Waiting for callback", worked: "In progress",
   qualified: "Interested", account_opened: "Account opened", closed: "Closed",
