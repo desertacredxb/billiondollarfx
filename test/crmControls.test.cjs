@@ -83,7 +83,6 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../components/crm/CallPay": () => null,
     "../../../../components/crm/LeadDistribution": () => null,
     "../../../../components/crm/BrowserPhone": () => null,
-    "../../../../components/crm/DialPad": () => null,
     "../../../../components/crm/CallAssistant": () => null,
     "../../../../components/crm/OwnerChannels": () => null,
     "../../../../components/crm/IbReportDirectory": () => null,
@@ -298,19 +297,25 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
     if (previousAudio) global.AudioContext = previousAudio; else delete global.AudioContext;
     if (previousMedia) Object.defineProperty(navigator, "mediaDevices", previousMedia); else delete navigator.mediaDevices;
   });
-  const Phone = load("../components/crm/BrowserPhone.tsx", { react: hooks, "../../lib/crm": crm,
+  const DialPad = () => null;
+  const Phone = load("../components/crm/BrowserPhone.tsx", { react: hooks, "../../lib/crm": crm, "./DialPad": DialPad,
     "../../lib/apiClient": transport, "sip.js/lib/platform/web": { SimpleUser: FixturePhone } }).default;
   const controls = { current: null };
   const render = () => { cursor = 0; return Phone({ user: "test-agent", controls }); };
   const button = label => find(render(), node => node.type === "button" && node.props.children === label);
   let view = render();
+  const pad = () => find(render(), node => node.type === DialPad).props;
+  assert.equal(pad().ready, false);
+  assert.match(pad().hint, /SIP password/);
   find(view, node => node.type === "input").props.ref.current = { value: "test-only", focus() {} };
   find(view, node => node.type === "audio").props.ref.current = { play: async () => { played++; } };
   await assert.rejects(controls.current.dial({ leadId: "assigned" }), /Connect your headset/);
   find(view, node => node.type === "form").props.onSubmit({ preventDefault() {} });
   await new Promise(setImmediate);
   assert.ok(renderToStaticMarkup(render()).includes("Headset ready"));
-  await controls.current.dial({ leadId: "assigned" });
+  assert.equal(pad().ready, true);
+  await pad().browserDial({ leadId: "assigned" });
+  assert.equal(pad().ready, false);
   await assert.rejects(controls.current.dial({ leadId: "assigned" }), /Finish the current call/);
   assert.equal(sent, 1);
   assert.doesNotMatch(renderToStaticMarkup(render()), /Connected|Ringing/);

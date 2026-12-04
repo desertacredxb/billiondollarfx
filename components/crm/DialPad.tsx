@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { Phone } from "lucide-react";
-import { buttonClass, cardClass, crmError, fieldClass, secondaryClass, type BrowserDial } from "../../lib/crm";
+import { buttonClass, crmError, fieldClass, secondaryClass, type BrowserDial } from "../../lib/crm";
 
-export default function DialPad({ browserDial }: { browserDial: BrowserDial }) {
+export default function DialPad({ browserDial, ready, hint }: { browserDial: BrowserDial; ready: boolean; hint: string }) {
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -15,6 +15,7 @@ export default function DialPad({ browserDial }: { browserDial: BrowserDial }) {
   }
 
   async function dial() {
+    if (!ready || busy || !phone.trim()) return;
     setBusy(true);
     setError("");
     try {
@@ -23,7 +24,7 @@ export default function DialPad({ browserDial }: { browserDial: BrowserDial }) {
     finally { setBusy(false); }
   }
 
-  return <details className={cardClass}>
+  return <details className="mt-4 border-t border-slate-700 pt-3">
     <summary className="cursor-pointer font-semibold">Dial pad</summary>
     <form className="mt-4 max-w-xs space-y-3" onSubmit={event => { event.preventDefault(); void dial(); }}>
       <label className="block text-sm">Assigned lead number with country code
@@ -33,10 +34,11 @@ export default function DialPad({ browserDial }: { browserDial: BrowserDial }) {
         {["1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "0", "Backspace"].map(key =>
           <button key={key} type="button" className={secondaryClass} disabled={busy} onClick={() => changePhone(key === "Backspace" ? phone.slice(0, -1) : phone + key)}>{key}</button>)}
       </div>
-      <button type="submit" className={buttonClass + " inline-flex items-center gap-2"} disabled={busy || !phone.trim()}>
+      <button type="submit" className={buttonClass + " inline-flex items-center gap-2"} disabled={!ready || busy || !phone.trim()}>
         <Phone size={16} /> {busy ? "Requesting call…" : "Call from CRM"}
       </button>
-      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+      {!ready && <p className="text-sm text-slate-300">{hint}</p>}
+      {error && ready && <p role="alert" className="text-sm text-red-300">{error}</p>}
     </form>
   </details>;
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { SimpleUser } from "sip.js/lib/platform/web";
+import DialPad from "./DialPad";
 import api from "../../lib/apiClient";
 import { buttonClass, cardClass, crmApi, crmError, fieldClass, secondaryClass, type BrowserDial } from "../../lib/crm";
 
@@ -156,17 +157,23 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
         if (current()) disconnect("9ance declined headset registration. Check your agent SIP login.");
       } } });
     } catch (err) {
-      if (current()) disconnect(err instanceof DOMException && ["NotAllowedError", "NotFoundError", "NotReadableError"].includes(err.name)
-        ? "Allow microphone access and check your headset in this browser."
-        : "Could not connect the headset to 9ance.");
+      if (!current()) return;
+      const reason = err instanceof DOMException ? err.name : "";
+      const messages: Record<string, string> = {
+        NotAllowedError: "Microphone access is blocked. Allow the microphone for this site, then connect again.",
+        NotFoundError: "No microphone was found. Connect a headset or select a microphone, then try again.",
+        NotReadableError: "The browser could not open the microphone. Check the selected input and try again.",
+      };
+      disconnect(messages[reason] || "Could not connect the headset to 9ance. Try connecting again.");
     }
   }
 
   const dial: BrowserDial = async target => {
     const client = phone.current;
     if (!client || !registered.current) {
+      if (connecting.current) throw new Error("Wait for 9ance to confirm the headset connection.");
       password.current?.focus();
-      throw new Error("Connect your headset in the CRM first.");
+      throw new Error("Connect your headset using your line’s SIP password, then call again.");
     }
     if (attempt.current) throw new Error("Finish the current call first.");
     const call: Call = { controller: new AbortController(), invited: false };
@@ -280,5 +287,8 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       void audio.current?.play().then(() => setPlayBlocked(false)).catch(() => setMessage("Check this tab’s audio permission."));
     }}>Enable speaker</button>}
     {connection !== "offline" && phase === "idle" && <button type="button" className={secondaryClass + " mt-2"} onClick={() => disconnect("Headset disconnected.")}>Disconnect headset</button>}
+    {!activeCallOnly && <DialPad key={contactRevision} browserDial={dial} ready={connection === "ready" && phase === "idle"}
+      hint={phase !== "idle" ? "Finish the current call to dial another number." : connection === "connecting"
+        ? "Waiting for the headset connection…" : "Enter your SIP password above and select Connect headset."} />}
   </section>;
 }

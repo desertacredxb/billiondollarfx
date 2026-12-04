@@ -15,7 +15,6 @@ import LeadBoard from "../../../../components/crm/LeadBoard";
 import CallPay from "../../../../components/crm/CallPay";
 import LeadDistribution from "../../../../components/crm/LeadDistribution";
 import BrowserPhone, { type PhoneControls } from "../../../../components/crm/BrowserPhone";
-import DialPad from "../../../../components/crm/DialPad";
 import OwnerChannels from "../../../../components/crm/OwnerChannels";
 import { AssignedUsers } from "../../../../components/crm/UserAssignments";
 import TeamLeadAssignments from "../../../../components/crm/TeamLeadAssignments";
@@ -608,7 +607,6 @@ export default function CrmPage() {
           <p>{number.format(leads.total)} records · Page {leads.page} of {Math.max(1, Math.ceil(leads.total / leads.limit))}</p>
         </nav>}
       </section>}
-      {browserDial && <DialPad key={contactRevision} browserDial={browserDial} />}
 
       {canAssign && !owner && <CallAssistant />}
       </>}
