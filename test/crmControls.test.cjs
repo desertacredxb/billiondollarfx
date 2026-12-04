@@ -368,3 +368,16 @@ test("my clients opens the assigned lead for calling and keeps closed outcomes v
   for (const fields of [{ status: "closed" }, { outcome: "do_not_call" }, { outcome: "number_not_in_use" }])
     assert.equal(crm.canCallLead({ ...lead, ...fields }), false);
 });
+
+test("a handover clears the former agent's open contact before reloading CRM records", async () => {
+  const session = { role: "manager", email: "staff@example.invalid", permissions: ["crm"], contactRevision: 1 };
+  const h = crmPageHarness(session);
+  h.render(); await h.loadRows();
+  h.click(h.render(), "Open to call");
+  assert.equal(find(h.render(), n => n.type === LeadDetails).props.lead.id, lead.id);
+  session.contactRevision++;
+  h.render();
+  const fresh = h.render();
+  assert.equal(find(fresh, n => n.type === LeadDetails), undefined);
+  assert.equal(find(fresh, n => n.type === "button" && n.props.children === "Open to call"), undefined);
+});
