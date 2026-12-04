@@ -34,7 +34,7 @@ function ring(context: AudioContext) {
   return () => { window.clearInterval(timer); tone.stop(); tone.disconnect(); volume.disconnect(); };
 }
 
-export default function BrowserPhone({ user, controls, contactRevision = 0, activeCallOnly = false }: { user: string; controls: Ref<PhoneControls>; contactRevision?: number; activeCallOnly?: boolean }) {
+export default function BrowserPhone({ user, controls, contactRevision = 0, activeCallOnly = false, onNumberSaved }: { user: string; controls: Ref<PhoneControls>; contactRevision?: number; activeCallOnly?: boolean; onNumberSaved?: () => void }) {
   const [connection, setConnection] = useState<"offline" | "connecting" | "ready">("offline");
   const [message, setMessage] = useState("");
   const [phase, setPhase] = useState<"idle" | "dialing" | "answered" | "ending">("idle");
@@ -191,6 +191,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       }, { signal: call.controller.signal });
       if (attempt.current !== call) return;
       if (!/^\+[1-9]\d{6,14}$/.test(data.phone)) throw new Error("Invalid assigned number.");
+      if ("phone" in target) onNumberSaved?.();
       call.invited = true;
       dialRevision.current = contactRevision;
       setMessage("Dialing " + data.phone);
