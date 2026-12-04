@@ -55,6 +55,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
   const state = [];
   const requests = [];
   const reads = [];
+  let hash = "";
   const hooks = {
     useState(initial) {
       const key = cursor++;
@@ -77,7 +78,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../lib/adminSession": { useAdminSession: () => session },
     "../../../../lib/crm": crm,
     "../../../../lib/crmImport": {},
-    "../../../../lib/crmIbMenu": { useCrmIbSection: () => null },
+    "../../../../lib/crmIbMenu": { useCrmHash: () => hash, ibSectionFor: () => null },
     "../../../../components/crm/LeadDetails": LeadDetails,
     "../../../../components/crm/DataBankRemarks": () => null,
     "../../../../components/crm/IbReferrals": () => null,
@@ -95,7 +96,11 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
   function render() { cursor = 0; effects = []; return Page(); }
   async function loadRows() { effects[1](); await new Promise(setImmediate); }
   const select = tree => find(tree, node => node.type === "label" && node.props.children[0] === "Lead list").props.children[1];
-  const click = (tree, label) => find(tree, node => node.type === "button" && node.props.children === label).props.onClick();
+  const click = (tree, label) => {
+    const item = find(tree, node => ["a", "button"].includes(node.type) && node.props.children === label);
+    if (item.type === "a") { hash = item.props.href; render(); }
+    else item.props.onClick();
+  };
 
   async function loadOverview() { effects[2](); await new Promise(setImmediate); }
   return { render, loadRows, loadOverview, select, click, requests, reads };
@@ -184,6 +189,13 @@ test("a data manager starts in the team bank and can switch to their own calling
   assert.equal(reads.at(-1).params.scope, undefined);
   assert.equal(reads.at(-1).params.view, "queue");
   assert.match(renderToStaticMarkup(card(render())), /My Data Bank/);
+  click(render(), "Bulk assign leads");
+  render(); await loadRows();
+  assert.equal(reads.at(-1).params.scope, "team");
+  assert.match(renderToStaticMarkup(card(render())), /Current Data Bank/);
+  click(render(), "My calling workspace");
+  render(); await loadRows();
+  assert.equal(reads.at(-1).params.scope, undefined);
   click(render(), "Team data management");
   render(); await loadRows();
   assert.equal(reads.at(-1).params.scope, "team");

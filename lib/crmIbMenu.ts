@@ -17,10 +17,10 @@ function subscribe(onChange: () => void) {
   };
 }
 
-function currentSection(): IbSection | null {
-  return ibMenu.find(item => "#" + item.id === window.location.hash)?.id ?? null;
+export function ibSectionFor(hash: string): IbSection | null {
+  return ibMenu.find(item => "#" + item.id === hash)?.id ?? null;
 }
 
-export function useCrmIbSection() {
-  return useSyncExternalStore(subscribe, currentSection, () => null);
+export function useCrmHash() {
+  return useSyncExternalStore(subscribe, () => window.location.hash, () => "");
 }
