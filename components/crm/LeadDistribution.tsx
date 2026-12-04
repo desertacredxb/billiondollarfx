@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import api from "../../lib/apiClient";
-import { buttonClass, cardClass, crmApi, crmError, fieldClass, type Agent } from "../../lib/crm";
+import { buttonClass, cardClass, crmApi, crmError, fieldClass } from "../../lib/crm";
 
 type Source = { _id: string; count: number };
 
-export default function LeadDistribution({ agents, version, onSave }: { agents: Agent[]; version: number; onSave: () => void }) {
+type AgentOption = { id: string; name: string };
+export default function LeadDistribution({ version, onSave }: { version: number; onSave: () => void }) {
+  const [eligible, setEligible] = useState<AgentOption[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [source, setSource] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -20,13 +22,12 @@ export default function LeadDistribution({ agents, version, onSave }: { agents: 
   useEffect(() => {
     const controller = new AbortController();
     setLoaded(false);
-    api.get<Source[]>(crmApi + "/distributions/sources", { signal: controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) { setSources(data); setLoaded(true); } })
+    api.get<{ sources: Source[]; agents: AgentOption[] }>(crmApi + "/distributions/options", { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) { setSources(data.sources); setEligible(data.agents); setError(""); setLoaded(true); } })
       .catch(err => { if (!controller.signal.aborted) setError(crmError(err, "Available sources could not be loaded.")); });
     return () => controller.abort();
   }, [version]);
   const available = sources.filter(item => !source || item._id === source).reduce((sum, item) => sum + item.count, 0);
-  const eligible = agents.filter(agent => agent.dialerMapped);
   const seats = selected.filter(id => eligible.some(agent => agent.id === id));
   const count = Number(quantity);
   const planned = Math.min(count, available);
