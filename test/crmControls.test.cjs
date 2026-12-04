@@ -86,6 +86,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../components/crm/OwnerChannels": () => null,
     "../../../../components/crm/IbReportDirectory": () => null,
     "../../../../components/crm/UserAssignments": { AssignedUsers: () => null },
+    "../../../../components/crm/TeamLeadAssignments": () => null,
     "../../../../components/crm/WorkConnections": () => null,
   }).default;
   function render() { cursor = 0; effects = []; return Page(); }
@@ -346,4 +347,14 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   assert.ok(button("Mute"));
   assert.equal(button("Hold call").props.disabled, false);
   await button("End call").props.onClick();
+});
+
+test("assignment delegates can open the team handover without losing their personal agent workspace", () => {
+  for (const delegate of [true, false]) {
+    const permissions = delegate ? ["crm", "crm_assign"] : ["crm"];
+    const { render } = crmPageHarness({ role: "manager", email: "agent@example.test", permissions });
+    const tree = render();
+    assert.equal(Boolean(find(tree, n => n.type === "button" && n.props.children === "Team lead assignments")), delegate);
+    assert.ok(find(tree, n => n.type === "button" && n.props.children === "My leads"));
+  }
 });

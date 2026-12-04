@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import api from "../../lib/apiClient";
 import { crmApi, crmError, fieldClass, secondaryClass } from "../../lib/crm";
 
-type Options = { agents: { id: string; name: string }[]; assignments: Record<string, string | null> };
+export type AssignmentAgent = { id: string; name: string };
+type Options = { agents: AssignmentAgent[]; assignments: Record<string, string | null> };
 export function useUserAssignments(ids: string) {
   const [data, setData] = useState<Options>();
   const [error, setError] = useState("");
@@ -22,27 +23,35 @@ export function useUserAssignments(ids: string) {
 }
 
 export function UserAssignment({ id, state }: { id: string; state: ReturnType<typeof useUserAssignments> }) {
+  const current = state.data?.assignments[id];
+  if (state.error) return <div role="alert">{state.error} <button onClick={state.retry} className="underline">Reload</button></div>;
+  if (current === undefined || !state.data) return <>Loading…</>;
+  return <AssignmentSelect current={current} agents={state.data.agents} reload={state.retry} save={async agent => {
+    const { data } = await api.patch(crmApi + "/client-assignments/" + id, { agent, previous: current });
+    state.saved(id, data.assignedTo);
+  }} />;
+}
+
+export function AssignmentSelect({ current, agents, save, reload }: {
+  current: string | null; agents: AssignmentAgent[]; save: (agent: string) => Promise<void>; reload: () => void;
+}) {
   const [agent, choose] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const current = state.data?.assignments[id];
-  async function save() {
-    if (!agent || busy || current === undefined) return;
-    setBusy(true); setError("");
-    try {
-      const { data } = await api.patch(crmApi + "/client-assignments/" + id, { agent, previous: current });
-      state.saved(id, data.assignedTo); choose("");
-    } catch (e) { setError(crmError(e, "Assignment could not be saved.")); }
+  async function submit() {
+    if (!agent || busy || agent === current) return;
+    setBusy(true);
+    try { await save(agent); choose(""); }
+    catch (e) { setError(crmError(e, "Assignment could not be saved.")); }
     finally { setBusy(false); }
   }
-  if (state.error || error) return <div role="alert">{error || state.error} <button onClick={() => { setError(""); choose(""); state.retry(); }} className="underline">Reload</button></div>;
-  if (current === undefined || !state.data) return <>Loading…</>;
+  if (error) return <div role="alert">{error} <button onClick={() => { setError(""); choose(""); reload(); }} className="underline">Reload</button></div>;
   return <div className="min-w-40 space-y-1">
-    <span className="block">{current ? state.data.agents.find(a => a.id === current)?.name || "Inactive agent" : "Unassigned"}</span>
+    <span className="block">{current ? agents.find(a => a.id === current)?.name || "Inactive agent" : "Unassigned"}</span>
     <select aria-label="Assign to agent" className={fieldClass} disabled={busy} value={agent} onChange={e => choose(e.target.value)}>
-      <option value="">Assign to…</option>{state.data.agents.filter(a => a.id !== current).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+      <option value="">Assign to…</option>{agents.filter(a => a.id !== current).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
     </select>
-    {agent && <button type="button" className={secondaryClass} disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save assignment"}</button>}
+    {agent && <button type="button" className={secondaryClass} disabled={busy} onClick={() => void submit()}>{busy ? "Saving…" : "Save assignment"}</button>}
   </div>;
 }
 

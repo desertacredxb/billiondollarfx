@@ -17,6 +17,7 @@ import BrowserPhone, { type PhoneControls } from "../../../../components/crm/Bro
 import DialPad from "../../../../components/crm/DialPad";
 import OwnerChannels from "../../../../components/crm/OwnerChannels";
 import { AssignedUsers } from "../../../../components/crm/UserAssignments";
+import TeamLeadAssignments from "../../../../components/crm/TeamLeadAssignments";
 import WorkConnections from "../../../../components/crm/WorkConnections";
 import CallAssistant from "../../../../components/crm/CallAssistant";
 import { importBatches, readCrmFile } from "../../../../lib/crmImport";
@@ -128,6 +129,12 @@ export default function CrmPage() {
   const [countsCheckedAt, setCountsCheckedAt] = useState("");
   const [countsDelayed, setCountsDelayed] = useState(false);
   const [openAssignment, setOpenAssignment] = useState(false);
+  const delegateAssignments = session?.permissions?.includes("crm_assign") === true && !owner;
+  const [assignmentSearch, setAssignmentSearch] = useState<string | null>(null);
+  function showAssignments(lead: Lead) {
+    setAssignmentSearch(lead.leadId);
+    requestAnimationFrame(() => document.getElementById("team-lead-assignments")?.scrollIntoView({ block: "start" }));
+  }
   function openLead(lead: Lead | null, assign = false) {
     setOpenAssignment(assign);
     activeLead.current = lead?.id ?? null;
@@ -367,6 +374,8 @@ export default function CrmPage() {
           {!ibSection && <p className="mt-2 text-sm text-slate-300">{owner ? "Assign leads, monitor callbacks and track verified calling progress." : reportOnly ? "View team calling activity and overdue follow-ups." : readOnly ? "View lead lists and team calling reports." : "Work your assigned leads and see your client conversions."}</p>}
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          {!ibSection && (owner || delegateAssignments) && <button type="button" className={secondaryClass} aria-expanded={assignmentSearch !== null}
+            onClick={() => setAssignmentSearch(assignmentSearch === null ? "" : null)}>Team lead assignments</button>}
           {!team && <a href={ibSection ? "#calling" : "#ib-dashboard"} className={secondaryClass}>{ibSection ? "Back to calling" : "My IB dashboard"}</a>}
           <label className="block text-xs text-slate-300">Report date · Dubai
             <input type="date" className={fieldClass + " mt-1"} value={day} onChange={event => { if (event.target.value) setDay(event.target.value); }} />
@@ -374,6 +383,7 @@ export default function CrmPage() {
           <button type="button" onClick={refresh} aria-label="Refresh CRM report" className={secondaryClass}><RefreshCw size={18} /></button>
         </div>
       </header>
+      {!ibSection && (owner || delegateAssignments) && assignmentSearch !== null && <TeamLeadAssignments key={assignmentSearch} initialSearch={assignmentSearch} onSaved={() => { openLead(null); refresh(); }} />}
       {!ibSection && (readError || actionError) && <p role="alert" className="rounded-lg border border-red-700/70 bg-red-950/50 p-3 text-sm text-red-200">{actionError || readError}</p>}
       {!ibSection && notice && <p role="status" className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{notice}</p>}
       {!ibSection && countsDelayed && (!overview || overview.day !== day) && <p role="status" className="text-sm text-amber-200">Dialer totals could not be refreshed for this date.</p>}
@@ -573,7 +583,7 @@ export default function CrmPage() {
                   {lead.outcome && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <p className="mt-1 text-xs text-slate-300">{OUTCOME_LABELS[lead.outcome]}</p>}
                 </td>
                 <td className="whitespace-nowrap px-3 py-3">{lead.followUpAt ? dubaiTime(lead.followUpAt) : "—"}</td>
-                <td className="whitespace-nowrap px-3 py-3"><button type="button" className={secondaryClass} onClick={() => openLead(lead)}>{team || view === "clients" || lead.status === "closed" || lead.outcome === "do_not_call" ? "View" : "Open to call"}</button>{owner && lead.status !== "closed" && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <button type="button" className={secondaryClass + " ml-2"} onClick={() => openLead(lead, true)}>Assign to</button>}</td>
+                <td className="whitespace-nowrap px-3 py-3"><button type="button" className={secondaryClass} onClick={() => openLead(lead)}>{team || view === "clients" || lead.status === "closed" || lead.outcome === "do_not_call" ? "View" : "Open to call"}</button>{(owner || delegateAssignments) && lead.status !== "closed" && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <button type="button" className={secondaryClass + " ml-2"} onClick={() => owner ? openLead(lead, true) : showAssignments(lead)}>Assign to</button>}</td>
               </tr>)}</tbody>
             </table>
           </div>}
