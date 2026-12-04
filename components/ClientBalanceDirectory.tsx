@@ -1,19 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useUserAssignments, UserAssignment } from "./crm/UserAssignments";
 import api from "../lib/apiClient";
 import InlineClientBalances, { useInlineClientBalances } from "./InlineClientBalances";
 
 type Directory = { rows: { _id: string; fullName: string }[]; total: number; limit: number };
 
-export default function ClientBalanceDirectory() {
+export default function ClientBalanceDirectory({ canAssign = false }: { canAssign?: boolean } = {}) {
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<Directory | null>(null);
   const [error, setError] = useState(false);
-  const balances = useInlineClientBalances(data?.rows.map(row => row._id).join(",") || "", revision);
+  const ids = data?.rows.map(row => row._id).join(",") || "";
+  const balances = useInlineClientBalances(ids, revision);
+  const assignments = useUserAssignments(canAssign ? ids : "");
   useEffect(() => {
     const controller = new AbortController();
     setData(null);
@@ -39,10 +42,11 @@ export default function ClientBalanceDirectory() {
     {error ? <p role="alert">The client list could not load. Use Refresh balances to try again.</p> :
       !data ? <p role="status">Loading clients…</p> : <>
         <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-          <thead className="bg-slate-800"><tr>{["Full name", "Trading ID", "Balance (USD)"].map(label => <th scope="col" className="px-4 py-3" key={label}>{label}</th>)}</tr></thead>
+          <thead className="bg-slate-800"><tr>{["Full name", "Trading ID", "Balance (USD)", ...(canAssign ? ["Assigned to"] : [])].map(label => <th scope="col" className="px-4 py-3" key={label}>{label}</th>)}</tr></thead>
           <tbody>{data.rows.map(row => <tr key={row._id} className="border-b border-slate-700">
             <th scope="row" className="px-4 py-3 font-medium">{row.fullName}</th><InlineClientBalances row={balances[row._id]} />
-          </tr>)}{!data.rows.length && <tr><td className="p-4" colSpan={3}>No clients found.</td></tr>}</tbody>
+            {canAssign && <td className="p-4"><UserAssignment id={row._id} state={assignments} /></td>}
+          </tr>)}{!data.rows.length && <tr><td className="p-4" colSpan={canAssign ? 4 : 3}>No clients found.</td></tr>}</tbody>
         </table></div>
         {data.total > data.limit && <nav className="flex items-center gap-3" aria-label="Client pages">
           <button className={button} disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>

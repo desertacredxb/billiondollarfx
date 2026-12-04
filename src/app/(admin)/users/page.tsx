@@ -102,7 +102,7 @@ export default function UsersPage() {
   const session = useAdminSession();
   if (!session) return null;
   if (session.role === "manager" && !session.permissions.includes("clients")) {
-    return session.permissions.includes("client_balances") ? <ClientBalanceDirectory /> : null;
+    return session.permissions.includes("client_balances") ? <ClientBalanceDirectory canAssign={session.permissions.includes("crm_assign")} /> : null;
   }
   return <ClientManagement />;
 }
@@ -283,7 +283,7 @@ function ClientManagement() {
   const indexOfFirstUser = indexOfLastUser - usersPerPage;
   const currentUsers = searchedUsers.slice(indexOfFirstUser, indexOfLastUser);
   const balanceIds = canViewBalance && !loading ? currentUsers.map(user => user._id).join(",") : "";
-  const canAssign = adminSession?.role === "owner";
+  const canAssign = adminSession?.role === "owner" || adminSession?.permissions.includes("crm_assign") === true;
   const assignments = useUserAssignments(canAssign && !loading ? currentUsers.map(u => u._id).join(",") : "");
   const balances = useInlineClientBalances(balanceIds, balanceRevision);
   const totalPages = Math.ceil(searchedUsers.length / usersPerPage);
