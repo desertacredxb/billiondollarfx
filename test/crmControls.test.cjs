@@ -321,8 +321,10 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   assert.doesNotMatch(renderToStaticMarkup(render()), /Connected|Ringing/);
   sip.events.onProgress({ message: { statusCode: 180 } });
   assert.match(renderToStaticMarkup(render()), /Ringing/);
-  assert.equal(button("Hold call"), undefined);
-  assert.equal(button("Mute"), undefined);
+  assert.equal(button("Hold call").props.disabled, true);
+  assert.equal(button("Mute").props.disabled, true);
+  assert.equal(button("End call").props.disabled, false);
+  assert.ok(find(render(), node => node.props?.["aria-label"] === "Active call controls"));
   sip.delegate.onCallAnswered();
   assert.match(renderToStaticMarkup(render()), /Connected/);
   assert.equal(played, 1);

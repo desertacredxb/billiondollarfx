@@ -274,15 +274,17 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       </label>
       <button className={buttonClass}>Connect headset</button>
     </form>}
-    {message && <p role="status" className="mt-2 text-sm">{visibleMessage}</p>}
-    {phase !== "idle" && <div className="mt-2 flex flex-wrap gap-2">
-      {phase === "answered" && <>
-        <button type="button" onClick={toggleMute} className={secondaryClass}>{muted ? "Unmute" : "Mute"}</button>
-        <button type="button" onClick={toggleHold} disabled={hold === "holding" || hold === "resuming"} className={secondaryClass}>
+    {phase === "idle" && message && <p role="status" className="mt-2 text-sm">{visibleMessage}</p>}
+    {phase !== "idle" && <div role="region" aria-label="Active call controls"
+      className="fixed inset-x-2 bottom-3 z-50 mx-auto w-fit max-w-full rounded-xl border border-slate-600 bg-slate-950 px-4 py-3 text-white shadow-xl">
+      <p role="status" className="mb-2 text-center text-sm">{visibleMessage}</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <button type="button" onClick={toggleMute} disabled={phase !== "answered"} aria-pressed={muted} className={secondaryClass}>{muted ? "Unmute" : "Mute"}</button>
+        <button type="button" onClick={toggleHold} disabled={phase !== "answered" || hold === "holding" || hold === "resuming"} className={secondaryClass}>
           {hold === "on" || hold === "resuming" ? "Resume call" : "Hold call"}
         </button>
-      </>}
-      <button type="button" onClick={hangup} disabled={phase === "ending"} className={secondaryClass}>End call</button>
+        <button type="button" onClick={hangup} disabled={phase === "ending"} className="rounded-md bg-red-700 px-3 py-2 text-sm font-semibold text-white hover:bg-red-600 disabled:opacity-50">End call</button>
+      </div>
     </div>}
     {playBlocked && <button type="button" className={secondaryClass} onClick={() => {
       void audio.current?.play().then(() => setPlayBlocked(false)).catch(() => setMessage("Check this tab’s audio permission."));

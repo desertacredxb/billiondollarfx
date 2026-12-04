@@ -30,7 +30,7 @@ export default function DialPad({ browserDial, ready, hint }: { browserDial: Bro
       <label className="block text-sm">Phone number with country code
         <input type="tel" className={fieldClass + " mt-1"} value={phone} maxLength={40} required disabled={busy} onChange={event => changePhone(event.target.value)} />
       </label>
-      <p className="text-sm text-slate-300">New numbers are saved in My leads when you start a call.</p>
+      <p className="text-sm text-slate-300">Dial any open number. New leads are saved in My leads. Existing leads keep their assigned agent.</p>
       <div className="grid grid-cols-3 gap-2" aria-label="Phone keypad">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "0", "Backspace"].map(key =>
           <button key={key} type="button" className={secondaryClass} disabled={busy} onClick={() => changePhone(key === "Backspace" ? phone.slice(0, -1) : phone + key)}>{key}</button>)}
