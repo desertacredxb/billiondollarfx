@@ -11,10 +11,11 @@ type Activity = { _id: string; kind: "outcome" | "hashmi" | "indiavoice"; occurr
   followUpAt?: string; connected?: boolean; talkSeconds?: number; hashmiExportStatus?: string };
 const closedOutcomes = new Set<Outcome>(["wrong_number", "number_not_in_use", "not_interested", "do_not_call"]);
 
-export default function LeadDetails({ lead, owner, readOnly = false, browserDial, agents = [], onClose, onChange, onSaved, allowNext = false }: {
+export default function LeadDetails({ lead, owner, startAssignment = false, readOnly = false, browserDial, agents = [], onClose, onChange, onSaved, allowNext = false }: {
   lead: Lead;
   owner: boolean;
   readOnly?: boolean;
+  startAssignment?: boolean;
   browserDial?: BrowserDial;
   agents?: Agent[];
   onClose: () => void;
@@ -26,7 +27,7 @@ export default function LeadDetails({ lead, owner, readOnly = false, browserDial
   const [outcome, setOutcome] = useState<Outcome | "">("");
   const [callback, setCallback] = useState(() => lead.followUpAt && Date.parse(lead.followUpAt) > Date.now()
     ? new Date(Date.parse(lead.followUpAt) + 4 * 3600000).toISOString().slice(0, 16) : "");
-  const [transferring, showTransfer] = useState(false);
+  const [transferring, showTransfer] = useState(startAssignment);
   const [newAgent, setNewAgent] = useState("");
   const needsCallback = outcome === "call_back" || outcome === "follow_up";
   const [chat, setChat] = useState<"all" | "telegram" | null>(null);

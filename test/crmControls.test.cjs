@@ -84,6 +84,8 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../components/crm/DialPad": () => null,
     "../../../../components/crm/CallAssistant": () => null,
     "../../../../components/crm/OwnerChannels": () => null,
+    "../../../../components/crm/IbReportDirectory": () => null,
+    "../../../../components/crm/UserAssignments": { AssignedUsers: () => null },
     "../../../../components/crm/WorkConnections": () => null,
   }).default;
   function render() { cursor = 0; effects = []; return Page(); }

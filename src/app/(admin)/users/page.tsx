@@ -9,6 +9,7 @@ import "react-medium-image-zoom/dist/styles.css";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import Button from "../../../../components/Button";
+import { UserAssignment, useUserAssignments } from "../../../../components/crm/UserAssignments";
 import ClientBalanceDirectory from "../../../../components/ClientBalanceDirectory";
 import InlineClientBalances, { useInlineClientBalances } from "../../../../components/InlineClientBalances";
 import AdminClientBalance from "../../../../components/AdminClientBalance";
@@ -282,6 +283,8 @@ function ClientManagement() {
   const indexOfFirstUser = indexOfLastUser - usersPerPage;
   const currentUsers = searchedUsers.slice(indexOfFirstUser, indexOfLastUser);
   const balanceIds = canViewBalance && !loading ? currentUsers.map(user => user._id).join(",") : "";
+  const canAssign = adminSession?.role === "owner";
+  const assignments = useUserAssignments(canAssign && !loading ? currentUsers.map(u => u._id).join(",") : "");
   const balances = useInlineClientBalances(balanceIds, balanceRevision);
   const totalPages = Math.ceil(searchedUsers.length / usersPerPage);
 
@@ -407,13 +410,14 @@ function ClientManagement() {
                   <button type="button" className="mt-1 block text-xs font-normal normal-case text-amber-200 underline"
                     onClick={() => refreshBalances(value => value + 1)}>Refresh balances</button>
                 </th></>}
+                {canAssign && <th className="px-4 py-3">Assigned to</th>}
                 <th className="px-4 py-3">Action</th>
               </tr>
             </thead>
             <tbody>
               {currentUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={canViewBalance ? 8 : 6} className="text-center py-6 text-gray-400">
+                  <td colSpan={(canViewBalance ? 8 : 6) + Number(canAssign)} className="text-center py-6 text-gray-400">
                     No users found.
                   </td>
                 </tr>
@@ -440,6 +444,7 @@ function ClientManagement() {
                       </span>
                     </td>
                     {canViewBalance && <InlineClientBalances row={balances[user._id]} />}
+                    {canAssign && <td className="px-4 py-3"><UserAssignment id={user._id} state={assignments} /></td>}
                     <td className="px-4 py-3">
                       <Button
                         onClick={() => setSelectedUser(user)}
