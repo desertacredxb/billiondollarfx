@@ -1,5 +1,6 @@
 "use client";
 
+import { FinancialHeaders, FinancialCells, useClientFinancials } from "../../../../components/ClientFinancials";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ibMenu, useCrmIbSection } from "../../../../lib/crmIbMenu";
@@ -151,6 +152,10 @@ export default function CrmPage() {
   }
   const refresh = () => setVersion(current => current + 1);
   const requestedView = view === "board" ? boardLayout : view === "leads" && leadList !== "all" ? leadList : view;
+
+  const recordIds = requestedView === "board" ? lanes.flatMap(lane => lane.rows.map(lead => lead.id)) : leads.rows.map(lead => lead.id);
+  if (selected) recordIds.push(selected.id);
+  const financials = useClientFinancials("leads", ibSection || reportOnly ? [] : recordIds, contactRevision);
 
   useEffect(() => {
     if (!canAssign) return;
@@ -501,7 +506,7 @@ export default function CrmPage() {
       {canAssign && !owner && <WorkConnections owner={false} />}
       {view === "clients" && !team && <AssignedUsers key={contactRevision} onOpen={openLead} version={version} />}
       <div ref={detail}>
-        {selected && <LeadDetails key={selected.id + String(openAssignment)} startAssignment={openAssignment} lead={selected} owner={owner} agents={agents} readOnly={readOnly} browserDial={browserDial} allowNext={!team && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
+        {selected && <LeadDetails figures={financials[selected.id]} key={selected.id + String(openAssignment)} startAssignment={openAssignment} lead={selected} owner={owner} agents={agents} readOnly={readOnly} browserDial={browserDial} allowNext={!team && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
           setSelected(current => current?.id === selected.id ? { ...current, ...fields } : current);
           refresh();
         }} onSaved={(next, outcome, replacement) => {
@@ -564,7 +569,7 @@ export default function CrmPage() {
           <h2 className="text-lg font-semibold">Clients linked to CRM leads</h2></>}
         {listTitle && <h2 className="mt-4 text-base font-semibold">{listTitle}{!loading && !readError && <span className="ml-2 text-sm font-normal text-slate-300">{number.format(leads.total)} leads</span>}</h2>}
         {loading ? <p role="status" className="mt-4 text-sm text-slate-300">Loading CRM records…</p> : readError ? null :
-          requestedView === "board" ? <LeadBoard lanes={lanes} agentNames={team ? agentNames : undefined} onOpen={openLead} onStage={stage => showBoard("board_list", stage)} /> :
+          requestedView === "board" ? <LeadBoard figures={financials} lanes={lanes} agentNames={team ? agentNames : undefined} onOpen={openLead} onStage={stage => showBoard("board_list", stage)} /> :
           leads.rows.length === 0 ? <p className="mt-4 text-sm text-slate-300">{view === "queue" ? "No leads or callbacks are due in this queue." : view === "clients" ? "No verified clients linked to these leads yet." : "No leads match this view."}</p> :
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -573,7 +578,7 @@ export default function CrmPage() {
                 {team && <th scope="col" className="px-3 py-2">Agent</th>}
                 <th scope="col" className="px-3 py-2">Source</th>
                 <th scope="col" className="px-3 py-2">{view === "clients" ? "Conversion" : "Status"}</th>
-                <th scope="col" className="px-3 py-2">Callback · Dubai</th>
+                <FinancialHeaders /><th scope="col" className="px-3 py-2">Callback · Dubai</th>
                 <th scope="col" className="px-3 py-2"><span className="sr-only">Open record</span></th>
               </tr></thead>
               <tbody>{leads.rows.map(lead => <tr key={lead.id} className="border-t border-slate-700">
@@ -590,7 +595,7 @@ export default function CrmPage() {
                 <td className="px-3 py-3">{lead.outcome === "do_not_call" ? "Do not call back" : lead.client ? <span>{lead.client.firstDeposit ? "First deposit" : lead.client.kycApproved ? "KYC approved" : "Registered"}</span> : lead.outcome === "number_not_in_use" ? "Number not in use" : lead.accountOpened ? "Account opened" : STATUS_LABELS[lead.status] || lead.status}
                   {lead.outcome && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <p className="mt-1 text-xs text-slate-300">{OUTCOME_LABELS[lead.outcome]}</p>}
                 </td>
-                <td className="whitespace-nowrap px-3 py-3">{lead.followUpAt ? dubaiTime(lead.followUpAt) : "—"}</td>
+                <FinancialCells row={financials[lead.id]} /><td className="whitespace-nowrap px-3 py-3">{lead.followUpAt ? dubaiTime(lead.followUpAt) : "—"}</td>
                 <td className="whitespace-nowrap px-3 py-3"><button type="button" className={secondaryClass} onClick={() => openLead(lead)}>{team || !canCallLead(lead) ? "View" : "Open to call"}</button>{(owner || delegateAssignments) && lead.status !== "closed" && lead.outcome !== "do_not_call" && lead.outcome !== "number_not_in_use" && <button type="button" className={secondaryClass + " ml-2"} onClick={() => owner ? openLead(lead, true) : showAssignments(lead)}>Assign to</button>}</td>
               </tr>)}</tbody>
             </table>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ibMenu, type IbSection } from "../../lib/crmIbMenu";
-import { AccountBalances, useIbBalances } from "../IbTradingBalances";
+import { FinancialCells, FinancialHeaders, useClientFinancials } from "../ClientFinancials";
 import AdminIbFunding from "../AdminIbFunding";
 import CrmIbCommission from "./CrmIbCommission";
 import api from "../../lib/apiClient";
@@ -49,8 +49,7 @@ export default function IbReferrals({ agent, search, owner, team, day, version, 
   }
   const dashboard = section === "ib-dashboard";
   const clients = !section || section === "ib-clients";
-  const [balanceRevision, refreshBalances] = useState(0);
-  const balances = useIbBalances(clients && data?.showTradingBalances ? data.rows.map(c => ({ id: c.id, accounts: c.tradingAccounts || [] })) : [], owner ? "admin" : "staff", balanceRevision);
+  const figures = useClientFinancials("ib", clients && data?.showTradingBalances ? data.rows.map(c => c.id) : []);
   const showWallet = !section || dashboard || section === "ib-commission";
   const showLink = !section || section === "ib-referral-link";
   const referralCode = data?.myReferralCode || (owner && agent && section ? data?.referralCode : "");
@@ -101,13 +100,13 @@ export default function IbReferrals({ agent, search, owner, team, day, version, 
       <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-slate-300"><tr>
         <th className="p-2">Client</th><th className="p-2">Contact</th>{team && <th className="p-2">Referring agent</th>}
         <th className="p-2">Registered · Dubai</th><th className="p-2">Registration</th>
-        {data.ownDashboard && <th className="p-2">KYC status</th>}{data.showTradingBalances && <><th className="p-2">Trading ID</th><th className="p-2">Balance (USD)<button type="button" className="block text-xs text-amber-200 underline" onClick={() => refreshBalances(v => v + 1)}>Refresh balances</button></th></>}
-        <th className="p-2">Deposits · USD credit</th><th className="p-2">Completed withdrawals</th>
+        {data.ownDashboard && <th className="p-2">KYC status</th>}{data.showTradingBalances && <FinancialHeaders />}
+        <th className="p-2">Deposits on report date</th><th className="p-2">Withdrawals on report date</th>
       </tr></thead><tbody>{data.rows.map(row => <tr key={row.id} className="border-t border-slate-700">
         <th scope="row" className="p-2">{row.name}</th><td className="p-2">{row.phone}<div>{row.email}</div></td>
         {team && <td className="p-2">{row.agentName}</td>}<td className="p-2">{dubaiTime(row.registeredAt)}</td>
         <td className="p-2">{row.verified ? "Verified" : "Pending verification"}</td>
-        {data.ownDashboard && <td className="p-2">{row.isKycVerified ? "Verified" : "Pending"}</td>}{data.showTradingBalances && <><td className="p-2">{row.tradingAccounts?.length ? <ul className="space-y-1">{row.tradingAccounts.map(n => <li key={n}>{n}</li>)}</ul> : "Pending"}</td><td className="p-2"><AccountBalances id={row.id} accounts={row.tradingAccounts || []} balances={balances} /></td></>}
+        {data.ownDashboard && <td className="p-2">{row.isKycVerified ? "Verified" : "Pending"}</td>}{data.showTradingBalances && <FinancialCells row={figures[row.id]} />}
         <td className="p-2">{row.activity ? row.activity.deposits + " · USD " + amount.format(row.activity.creditedUsd) : "—"}</td>
         <td className="p-2">{row.activity ? row.activity.withdrawals + " · " + paidText(row.activity.paid) : "—"}</td>
       </tr>)}</tbody></table></div>}

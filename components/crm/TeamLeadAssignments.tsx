@@ -1,3 +1,4 @@
+import { FinancialCells, FinancialHeaders, useClientFinancials } from "../ClientFinancials";
 import { useEffect, useState } from "react";
 import api from "../../lib/apiClient";
 import { cardClass, crmApi, crmError, fieldClass, secondaryClass } from "../../lib/crm";
@@ -16,6 +17,7 @@ export default function TeamLeadAssignments({ initialSearch, onSaved }: { initia
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState("");
+  const figures = useClientFinancials("leads", data?.rows.map(row => row.id) || [], revision);
   const reload = () => setRevision(value => value + 1);
   useEffect(() => {
     const ctrl = new AbortController();
@@ -41,10 +43,10 @@ export default function TeamLeadAssignments({ initialSearch, onSaved }: { initia
     {notice && <p role="status" className="text-emerald-300">{notice}</p>}
     {error ? <p role="alert">{error} <button className="underline" onClick={reload}>Retry</button></p> : !data ? <p>Loading leads…</p> :
       data.rows.length ? <><div className="overflow-x-auto"><table className="w-full text-left text-sm">
-        <thead><tr><th className="p-2">Lead</th><th className="p-2">Phone</th><th className="p-2">Assigned to</th></tr></thead>
+        <thead><tr><th className="p-2">Lead</th><th className="p-2">Phone</th><FinancialHeaders /><th className="p-2">Assigned to</th></tr></thead>
         <tbody>{data.rows.map(row => <tr key={row.id} className="border-t border-slate-700">
           <th scope="row" className="p-2">{row.name || row.leadId}{row.name && <small className="block font-normal">{row.leadId}</small>}</th>
-          <td className="p-2">{row.phone}</td><td className="p-2"><AssignmentSelect current={row.assignedTo} agents={agents} reload={reload} save={async next => {
+          <td className="p-2">{row.phone}</td><FinancialCells row={figures[row.id]} /><td className="p-2"><AssignmentSelect current={row.assignedTo} agents={agents} reload={reload} save={async next => {
             await api.patch(crmApi + "/leads/" + row.id + "/assignment", { previous: row.assignedTo, agent: next });
             setNotice("Assigned " + (row.name || row.leadId) + " to " + agents.find(a => a.id === next)?.name + ".");
             reload(); onSaved();

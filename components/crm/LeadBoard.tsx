@@ -1,3 +1,4 @@
+import { FinancialCard, type Figures } from "../ClientFinancials";
 import { BOARD_STAGES, dubaiTime, OUTCOME_LABELS, type BoardStage, type Lead, type LeadLane } from "../../lib/crm";
 
 const accents: Record<BoardStage, string> = {
@@ -5,8 +6,9 @@ const accents: Record<BoardStage, string> = {
   qualified: "border-t-emerald-400", account_opened: "border-t-teal-400", closed: "border-t-slate-500",
 };
 
-export default function LeadBoard({ lanes, agentNames, onOpen, onStage }: {
+export default function LeadBoard({ lanes, figures, agentNames, onOpen, onStage }: {
   lanes: LeadLane[];
+  figures?: Figures;
   agentNames?: Map<string, string>;
   onOpen: (lead: Lead) => void;
   onStage: (stage: BoardStage) => void;
@@ -22,6 +24,7 @@ export default function LeadBoard({ lanes, agentNames, onOpen, onStage }: {
             <strong className="block truncate">{lead.name || lead.phone || lead.leadId}</strong>
             {lead.name && <span className="block text-slate-300">{lead.phone}</span>}
             <span className="block truncate text-xs text-slate-400">{[agentNames && lead.assignedTo ? agentNames.get(lead.assignedTo) : "", lead.source].filter(Boolean).join(" · ")}</span>
+            <FinancialCard row={figures?.[lead.id]} />
             {lead.outcome && <span className="mt-1 block text-xs">{OUTCOME_LABELS[lead.outcome]}</span>}
             {lead.note && <span className="line-clamp-2 break-words text-xs text-slate-300">{lead.note}</span>}
             {lead.followUpAt && <span className="mt-1 block text-xs text-amber-200">Callback · {dubaiTime(lead.followUpAt)} Dubai</span>}

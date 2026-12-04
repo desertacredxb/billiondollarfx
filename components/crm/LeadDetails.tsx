@@ -1,5 +1,6 @@
 "use client";
 
+import { FinancialDetails, type ClientFigures } from "../ClientFinancials";
 import { useEffect, useRef, useState } from "react";
 import { MessageCircle, Phone, Send, X } from "lucide-react";
 import WorkChat from "./WorkChat";
@@ -11,8 +12,9 @@ type Activity = { _id: string; kind: "outcome" | "hashmi" | "indiavoice"; occurr
   followUpAt?: string; connected?: boolean; talkSeconds?: number; hashmiExportStatus?: string };
 const closedOutcomes = new Set<Outcome>(["wrong_number", "number_not_in_use", "not_interested", "do_not_call"]);
 
-export default function LeadDetails({ lead, owner, startAssignment = false, readOnly = false, browserDial, agents = [], onClose, onChange, onSaved, allowNext = false }: {
+export default function LeadDetails({ lead, figures, owner, startAssignment = false, readOnly = false, browserDial, agents = [], onClose, onChange, onSaved, allowNext = false }: {
   lead: Lead;
+  figures?: ClientFigures;
   owner: boolean;
   readOnly?: boolean;
   startAssignment?: boolean;
@@ -160,6 +162,7 @@ export default function LeadDetails({ lead, owner, startAssignment = false, read
         </div>
         <button type="button" aria-label="Close lead details" onClick={onClose} className={secondaryClass}><X size={18} /></button>
       </div>
+      <FinancialDetails row={figures} />
       {lead.followUpAt && <p className="mt-3 text-sm text-amber-200">Callback · {dubaiTime(lead.followUpAt)} Dubai</p>}
       {lead.note && <p className="mt-4 whitespace-pre-wrap text-sm text-slate-300">{lead.note}</p>}
       {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
