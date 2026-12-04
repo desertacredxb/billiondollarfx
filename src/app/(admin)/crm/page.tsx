@@ -3,7 +3,7 @@
 import { FinancialHeaders, FinancialCells, useClientFinancials } from "../../../../components/ClientFinancials";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ibMenu, useCrmIbSection } from "../../../../lib/crmIbMenu";
+import { ibMenu, ibSectionFor, useCrmHash } from "../../../../lib/crmIbMenu";
 import IbReportDirectory from "../../../../components/crm/IbReportDirectory";
 import IbReferrals from "../../../../components/crm/IbReferrals";
 import { Phone, RefreshCw, Upload } from "lucide-react";
@@ -90,10 +90,11 @@ export default function CrmPage() {
   const readOnly = !owner && !!session?.permissions?.includes("crm_view") && !session.permissions.includes("crm");
   const reportOnly = !owner && !readOnly && !!session?.permissions?.includes("crm_team") && !session.permissions.includes("crm");
   const team = owner || readOnly || reportOnly;
-  const requestedIbSection = useCrmIbSection();
+  const hash = useCrmHash();
+  const requestedIbSection = ibSectionFor(hash);
   const ibSection = owner || (!team && session?.permissions?.includes("crm")) ? requestedIbSection : null;
   const canViewTeamBank = session?.role === "manager" && session.permissions.includes("crm") && session.permissions.includes("crm_data_bank");
-  const [personalBank, setPersonalBank] = useState(false);
+  const personalBank = canViewTeamBank && (hash === "#my-calling" || hash === "#calling");
   const managerBank = canViewTeamBank && !personalBank && !ibSection;
   const teamRecords = team || managerBank;
   const [ibAgent, setIbAgent] = useState("");
@@ -144,6 +145,13 @@ export default function CrmPage() {
     openLead(null); setLeads(blank); setLanes([]); setLoading(true);
     setSearchInput(""); setSearch(""); setIbSearch(""); setIbSearchInput("");
     setAssignmentSearch(null); setNotice(""); setActionError(""); setPage(1);
+  }
+  const [previousBank, setPreviousBank] = useState(personalBank);
+  if (personalBank !== previousBank) {
+    setPreviousBank(personalBank);
+    setView(null); setLeadList("all"); setQueueType("all"); setBoardStage(""); setPage(1);
+    setAgentFilter(""); setSearch(""); setSearchInput(""); setLeads(blank); setLanes([]);
+    setLoading(true); setReadError(""); setAssignmentSearch(null); openLead(null);
   }
   function showAssignments(lead: Lead) {
     setAssignmentSearch(lead.leadId);
@@ -247,6 +255,13 @@ export default function CrmPage() {
     if (ibSection) pageHeading.current?.scrollIntoView({ block: "start" });
   }, [ibSection]);
 
+  const bankVisible = overview?.day === day;
+  useEffect(() => {
+    const teamTarget = hash === "#team-data" && teamRecords && bankVisible;
+    const managementTarget = manageLeadData && (hash === "#bulk-assign" || hash === "#crm-import");
+    if (teamTarget || managementTarget) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
+  }, [hash, teamRecords, manageLeadData, bankVisible]);
+
   async function assign() {
     setAssigning(true);
     setActionError("");
@@ -316,7 +331,7 @@ export default function CrmPage() {
       }
       setImportResult(summary);
       if (reserve) {
-        setNotice("New unassigned numbers are available under Distribute fresh leads.");
+        setNotice("New unassigned numbers are available under Bulk assign leads.");
         setFile(null);
         refresh();
         return;
@@ -364,13 +379,6 @@ export default function CrmPage() {
     setPage(1);
     openLead(null);
   }
-  function switchBank(personal: boolean) {
-    if (personal === personalBank) return;
-    setPersonalBank(personal);
-    setView(null); setLeadList("all"); setQueueType("all"); setBoardStage(""); setPage(1);
-    setAgentFilter(""); setSearch(""); setSearchInput(""); setLeads(blank); setLanes([]);
-    setLoading(true); setReadError(""); setAssignmentSearch(null); openLead(null);
-  }
   function openDataBank(list: LeadList | "all") {
     setSearch("");
     setSearchInput("");
@@ -402,6 +410,7 @@ export default function CrmPage() {
           {!ibSection && <p className="mt-2 text-sm text-slate-300">{managerBank ? "Manage leads and assignments across the team." : owner ? "Assign leads, monitor callbacks and track verified calling progress." : reportOnly ? "View team calling activity and overdue follow-ups." : readOnly ? "View lead lists and team calling reports." : "Work your assigned leads and see your client conversions."}</p>}
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          {!ibSection && manageLeadData && <a className={buttonClass} href="#bulk-assign">Bulk assign leads</a>}
           {!ibSection && (owner || delegateAssignments) && <button type="button" className={secondaryClass} aria-expanded={assignmentSearch !== null}
             onClick={() => setAssignmentSearch(assignmentSearch === null ? "" : null)}>Team lead assignments</button>}
           {!team && <a href={ibSection ? "#calling" : "#ib-dashboard"} className={secondaryClass}>{ibSection ? "Back to calling" : "My IB dashboard"}</a>}
@@ -412,8 +421,8 @@ export default function CrmPage() {
         </div>
       </header>
       {!ibSection && canViewTeamBank && <nav aria-label="CRM workspace" className="flex flex-wrap gap-2">
-        <button type="button" aria-pressed={managerBank} className={managerBank ? buttonClass : secondaryClass} onClick={() => switchBank(false)}>Team data management</button>
-        <button type="button" aria-pressed={personalBank} className={personalBank ? buttonClass : secondaryClass} onClick={() => switchBank(true)}>My calling workspace</button>
+        <a href="#team-data" className={managerBank ? buttonClass : secondaryClass}>Team data management</a>
+        <a id="my-calling" href="#my-calling" className={personalBank ? buttonClass : secondaryClass}>My calling workspace</a>
       </nav>}
       {!ibSection && (owner || delegateAssignments) && assignmentSearch !== null && <TeamLeadAssignments key={assignmentSearch} initialSearch={assignmentSearch} onSaved={() => { openLead(null); refresh(); }} />}
       {!ibSection && (readError || actionError) && <p role="alert" className="rounded-lg border border-red-700/70 bg-red-950/50 p-3 text-sm text-red-200">{actionError || readError}</p>}
@@ -447,7 +456,7 @@ export default function CrmPage() {
           {team && <Metric label="Connected calls" value={number.format(agents.reduce((sum, agent) => sum + agent.connected, 0))} />}
           {!team && <Metric label="Connected calls" value={number.format(agents[0]?.connected || 0)} />}
         </section>
-        <section className={cardClass} aria-labelledby="data-bank-stock">
+        <section id="team-data" className={cardClass + " scroll-mt-20"} aria-labelledby="data-bank-stock">
           <h2 className="text-lg font-semibold" id="data-bank-stock">{teamRecords ? "Current Data Bank" : "My Data Bank"}</h2>
           <p className="mt-1 text-sm text-slate-400">{teamRecords ? "Current stock across all dates." : "Your currently assigned leads across all dates. Pending to call includes fresh leads awaiting their first call."}</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -481,7 +490,7 @@ export default function CrmPage() {
         <section className={cardClass} aria-labelledby="crm-import">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <h2 id="crm-import" className="text-lg font-semibold">{owner ? "Upload leads and call history" : "Upload leads"}</h2>
+              <h2 id="crm-import" className="scroll-mt-20 text-lg font-semibold">{owner ? "Upload leads and call history" : "Upload leads"}</h2>
               <p className="mt-1 text-sm text-slate-300">{owner ? "Upload leads or call history as Excel or CSV." : "Upload lead phone numbers from Excel or CSV."}</p>
               {Boolean(overview?.pending) && <p className="mt-2 text-sm text-amber-200">{number.format(overview?.pending || 0)} leads are waiting for a matching CRM caller with a configured dialer.</p>}
             </div>

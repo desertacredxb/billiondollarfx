@@ -5,7 +5,7 @@ const ts = require("typescript");
 const Module = require("node:module");
 const source = ts.transpileModule(readFileSync(require.resolve("../lib/adminAccess.ts"), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 const compiled = new Module("adminAccessTest"); compiled._compile(source, "adminAccessTest.js");
-const { adminHome, canAccessAdminPath } = compiled.exports;
+const { adminHome, canAccessAdminPath, crmDataLinks } = compiled.exports;
 
 test("manager navigation opens an allowed section and hides owner-only controls", () => {
   const manager = { role: "manager", permissions: ["support", "enquiries"] };
@@ -47,4 +47,17 @@ test("portal approval can be delegated independently from KYC, client lists and 
     assert.equal(canAccessAdminPath(session, path), false);
   }
   assert.equal(canAccessAdminPath({ role: "manager", permissions: ["clients", "trading_approval"] }, "/portal-approvals"), false);
+});
+
+test("lead managers land in CRM and see the shortcuts allowed by their saved permissions", () => {
+  const manager = { role: "manager", permissions: ["reports", "clients", "crm", "crm_data_bank", "crm_lead_data"] };
+  assert.equal(adminHome(manager), "/crm");
+  const links = session => crmDataLinks(session).map(item => item.id);
+  assert.deepEqual(links(manager), ["team-data", "crm-import", "bulk-assign"]);
+  assert.deepEqual(links({ ...manager, permissions: ["crm", "crm_data_bank"] }), ["team-data"]);
+  assert.deepEqual(links({ ...manager, permissions: ["crm", "crm_lead_data"] }), ["crm-import", "bulk-assign"]);
+  assert.deepEqual(links({ ...manager, permissions: ["crm", "crm_assign"] }), []);
+  assert.deepEqual(links({ ...manager, permissions: ["crm_lead_data"] }), []);
+  assert.deepEqual(links({ role: "owner", permissions: [] }), links(manager));
+  assert.equal(adminHome({ ...manager, permissions: ["reports", "crm"] }), "/adminDashboard");
 });

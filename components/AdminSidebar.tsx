@@ -1,8 +1,8 @@
 "use client";
 
 import { useAdminSession } from "../lib/adminSession";
-import { ibMenu, useCrmIbSection } from "../lib/crmIbMenu";
-import { canAccessAdminPath } from "../lib/adminAccess";
+import { ibMenu, ibSectionFor, useCrmHash } from "../lib/crmIbMenu";
+import { canAccessAdminPath, crmDataLinks } from "../lib/adminAccess";
 import { useEffect, useState } from "react";
 import axios from "../lib/apiClient";
 import Link from "next/link";
@@ -27,7 +27,9 @@ import logo from "../assets/bdfx.gif";
 
 export default function AdminSidebar({ onClose }: { onClose?: () => void }) {
   const session = useAdminSession();
-  const ibSection = useCrmIbSection();
+  const hash = useCrmHash();
+  const ibSection = ibSectionFor(hash);
+  const dataLinks = crmDataLinks(session);
   const router = useRouter();
   const pathname = usePathname();
   const [payoutCount, setPayoutCount] = useState<number>(0);
@@ -99,6 +101,15 @@ export default function AdminSidebar({ onClose }: { onClose?: () => void }) {
       <div className="px-4 py-3 text-xs text-slate-400 break-words"><p className="font-semibold text-slate-200">{session?.fullName}</p><p>{session?.email}</p><p className="mt-1 capitalize">{session?.role}</p></div>
       {/* Navigation */}
       <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
+        {dataLinks.length > 0 && <Section title="CRM data management">
+          <nav aria-label="CRM data management" className="space-y-1">
+            {dataLinks.map(({ id, label }) => {
+              const active = pathname === "/crm" && hash === "#" + id;
+              return <a key={id} href={"/crm#" + id} onClick={onClose} aria-current={active ? "location" : undefined}
+                className={clsx("block rounded-md px-4 py-2 text-sm font-medium", active ? "bg-[#1e293b] text-[var(--primary)]" : "text-white/80 hover:bg-[#1e293b]")}>{label}</a>;
+            })}
+          </nav>
+        </Section>}
         <Section title="Navigation">
           <NavLink
             href="/adminDashboard"

@@ -49,8 +49,8 @@ export default function LeadDistribution({ version, onSave }: { version: number;
     } catch (err) { setError(crmError(err, "Distribution could not be confirmed. Retry the same selection.")); }
     finally { submitting.current = false; setBusy(false); }
   }
-  return <section className={cardClass} aria-label="Distribute fresh leads">
-    <h2 className="text-lg font-semibold">Distribute fresh leads</h2>
+  return <section id="bulk-assign" className={cardClass + " scroll-mt-20"} aria-labelledby="bulk-assign-title">
+    <h2 id="bulk-assign-title" className="text-lg font-semibold">Bulk assign leads</h2>
     <form className="mt-3 grid gap-3" onSubmit={event => { event.preventDefault(); void assign(); }}>
       <label className="text-sm">Source
         <select className={fieldClass} value={source} disabled={busy} onChange={e => setSource(e.target.value)}>
@@ -58,7 +58,7 @@ export default function LeadDistribution({ version, onSave }: { version: number;
           {sources.filter(item => item._id).map(item => <option key={item._id} value={item._id}>{item._id} · {item.count}</option>)}
         </select>
       </label>
-      <label className="text-sm">Total numbers
+      <label className="text-sm">Total leads to assign
         <input className={fieldClass} type="number" required min={1} max={1000} value={quantity} disabled={busy} onChange={e => setQuantity(e.target.value)} />
       </label>
       <fieldset disabled={busy}><legend className="text-sm">Agents</legend>
@@ -68,7 +68,7 @@ export default function LeadDistribution({ version, onSave }: { version: number;
       </fieldset>
       {loaded && <p className="text-sm text-slate-300">{available} available{seats.length > 0 && planned > 0 && " · " + seats.map((id, index) =>
         (eligible.find(agent => agent.id === id)?.name || "Agent") + " " + (Math.floor(planned / seats.length) + Number(index < planned % seats.length))).join(", ")}</p>}
-      <button className={buttonClass} disabled={!loaded || !available || !seats.length || !Number.isInteger(count) || count < 1 || count > 1000 || busy}>Distribute round-robin</button>
+      <button className={buttonClass} disabled={!loaded || !available || !seats.length || !Number.isInteger(count) || count < 1 || count > 1000 || busy}>Assign leads</button>
     </form>
     {notice && <p role="status" className="mt-2 text-sm text-emerald-300">{notice}</p>}
     {error && <p role="alert" className="mt-2 text-sm text-red-300">{error}</p>}

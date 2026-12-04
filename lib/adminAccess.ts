@@ -36,7 +36,19 @@ export function canAccessAdminPath(session: AdminSession, path: string) {
   const permission = routes[section];
   return !!permission && permission !== "owner" && session.permissions.includes(permission);
 }
+const leadMenu = [
+  { id: "team-data", label: "Team Data Bank", permission: "crm_data_bank" },
+  { id: "crm-import", label: "Upload leads", permission: "crm_lead_data" },
+  { id: "bulk-assign", label: "Bulk assign leads", permission: "crm_lead_data" },
+] as const;
+
+export function crmDataLinks(session: AdminSession | null) {
+  return leadMenu.filter(item => session?.role === "owner" ||
+    (session?.role === "manager" && session.permissions.includes("crm") && session.permissions.includes(item.permission)));
+}
+
 export function adminHome(session: AdminSession) {
   if (session.role === "owner") return "/adminDashboard";
+  if (crmDataLinks(session).length) return "/crm";
   return Object.keys(routes).map(path => `/${path}`).find(path => canAccessAdminPath(session, path)) || "/admin-login";
 }
