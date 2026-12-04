@@ -86,6 +86,7 @@ function AgentRow({ agent, target, editable, onSave }: { agent: Agent; target: n
 export default function CrmPage() {
   const session = useAdminSession();
   const owner = session?.role === "owner";
+  const manageLeadData = owner || (session?.permissions?.includes("crm") && session.permissions.includes("crm_lead_data"));
   const readOnly = !owner && !!session?.permissions?.includes("crm_view") && !session.permissions.includes("crm");
   const reportOnly = !owner && !readOnly && !!session?.permissions?.includes("crm_team") && !session.permissions.includes("crm");
   const team = owner || readOnly || reportOnly;
@@ -291,10 +292,12 @@ export default function CrmPage() {
         setFile(null);
         return;
       }
-      const total = rows.leads.length + rows.outcomes.length;
+      if (!owner && !rows.leads.length) throw new Error("Choose an Excel or CSV file with lead phone numbers.");
+      const outcomes = owner ? rows.outcomes : [];
+      const total = rows.leads.length + outcomes.length;
       for (const [area, field, endpoint, group] of [
         ["Leads", "leads", "/import", rows.leads],
-        ["Calls", "calls", "/import/outcomes", rows.outcomes],
+        ["Calls", "calls", "/import/outcomes", outcomes],
       ] as const) {
         for (const batch of importBatches<{ row: number }>(group)) {
           const { data } = await api.post<ImportResult>(crmApi + endpoint, { rows: batch, ...(endpoint === "/import" && reserve ? { reserve: true } : {}) });
@@ -457,12 +460,12 @@ export default function CrmPage() {
       {owner && <WorkConnections owner />}
       {owner && <CallAssistant />}
 
-      {owner && (
+      {manageLeadData && (
         <section className={cardClass} aria-labelledby="crm-import">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <h2 id="crm-import" className="text-lg font-semibold">Upload leads and call history</h2>
-              <p className="mt-1 text-sm text-slate-300">Upload leads or call history as Excel or CSV.</p>
+              <h2 id="crm-import" className="text-lg font-semibold">{owner ? "Upload leads and call history" : "Upload leads"}</h2>
+              <p className="mt-1 text-sm text-slate-300">{owner ? "Upload leads or call history as Excel or CSV." : "Upload lead phone numbers from Excel or CSV."}</p>
               {Boolean(overview?.pending) && <p className="mt-2 text-sm text-amber-200">{number.format(overview?.pending || 0)} leads are waiting for a matching CRM caller with a configured dialer.</p>}
             </div>
             <button type="button" className={secondaryClass} onClick={assign} disabled={assigning || importing}>{assigning ? "Assigning…" : "Distribute available leads"}</button>
@@ -478,7 +481,7 @@ export default function CrmPage() {
           </form>
           {importProgress && <p role="status" className="mt-3 text-sm text-slate-300">{importProgress}</p>}
           {importResult && <div className="mt-3 text-sm">
-            <p>{number.format(importResult.leads)} leads added · {number.format(importResult.emailsAdded)} missing emails filled · {number.format(importResult.calls)} call outcomes added · {number.format(importResult.duplicates)} duplicates · {number.format(importResult.rejected.length)} rows to review</p>
+            <p>{number.format(importResult.leads)} leads added · {number.format(importResult.emailsAdded)} missing emails filled{owner && <> · {number.format(importResult.calls)} call outcomes added</>} · {number.format(importResult.duplicates)} duplicates · {number.format(importResult.rejected.length)} rows to review</p>
             {importResult.rejected.length > 0 && <ul className="mt-2 space-y-1 text-amber-200">
               {importResult.rejected.slice(0, 10).map((item, index) => <li key={item.row + "-" + index}>{item.area} row {item.row} · {item.reason}</li>)}
             </ul>}
@@ -501,7 +504,7 @@ export default function CrmPage() {
 
       {!team && agents[0] && <p className="text-sm" role="status">{agents[0].attendance?.onDuty ? "Checked in · " + dubaiTime(agents[0].attendance.firstIn) + " Dubai" : "No active CRM shift recorded"}</p>}
       {owner && <CallPay day={day} agents={agents} version={version} />}
-      {owner && <LeadDistribution agents={agents} version={version} onSave={refresh} />}
+      {manageLeadData && <LeadDistribution version={version} onSave={refresh} />}
       {canAssign && !owner && <WorkConnections owner={false} />}
       {view === "clients" && !team && <AssignedUsers key={contactRevision} onOpen={openLead} version={version} />}
       <div ref={detail}>

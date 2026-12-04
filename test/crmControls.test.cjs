@@ -398,3 +398,17 @@ test("client financial rows preserve cents, negative net, zero balances and pend
   assert.doesNotMatch(table({ restricted: true }), /\$0\.00|Pending/);
   assert.match(table({ accounts: [{ login: "10002", state: "unavailable" }] }), /Unavailable/);
 });
+
+test("lead uploads appear in a delegated caller's personal CRM alongside individual assignments", () => {
+  for (const [permissions, expected] of [
+    [["crm", "crm_assign", "crm_lead_data"], true], [["crm", "crm_assign"], false], [["crm_view", "crm_lead_data"], false],
+  ]) {
+    const { render } = crmPageHarness({ role: "manager", email: "agent@example.invalid", permissions });
+    const tree = render();
+    assert.equal(Boolean(find(tree, n => n.type === "section" && n.props["aria-labelledby"] === "crm-import")), expected);
+    if (expected) {
+      assert.ok(find(tree, n => n.type === "button" && n.props.children === "My leads"));
+      assert.ok(find(tree, n => n.type === "h2" && n.props.children === "Upload leads"));
+    }
+  }
+});
