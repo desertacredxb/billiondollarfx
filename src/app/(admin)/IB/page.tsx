@@ -6,11 +6,16 @@ import { loadIBRequests, type IBApplication as IBRequest } from "../../../../lib
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import AdminIbFunding from "../../../../components/AdminIbFunding";
+import { useAdminSession } from "../../../../lib/adminSession";
 import Button from "../../../../components/Button";
 
 
 export default function IBRequestsPage() {
   const router = useRouter();
+  const session = useAdminSession();
+  const partnerAccess = session?.role === "owner" || session?.permissions.includes("partners");
+  const fullFundingAccess = session?.role === "owner" || (partnerAccess && session?.permissions.includes("clients") && session.permissions.includes("finance"));
+  const directoryAccess = session?.permissions.includes("ib_funding_view");
   const [requests, setRequests] = useState<IBRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -81,7 +86,7 @@ export default function IBRequestsPage() {
     setIsApprove(true);
     try {
       const res = await authenticatedFetch(
-        `${process.env.NEXT_PUBLIC_API_BASE}/api/ib/${email}/approve`,
+        `${process.env.NEXT_PUBLIC_API_BASE}/api/ib/${encodeURIComponent(email)}/approve`,
         { method: "PUT" }
       );
       const data = await res.json();
@@ -323,11 +328,13 @@ export default function IBRequestsPage() {
             </p>
 
             <hr className="my-6 border-gray-700" />
-            <AdminIbFunding key={selectedRequest._id} ibId={selectedRequest._id} />
+            {fullFundingAccess || (directoryAccess && selectedRequest.status === "approved") ? (
+              <AdminIbFunding key={selectedRequest._id} ibId={selectedRequest._id} scope={fullFundingAccess ? "admin" : "directory"} />
+            ) : null}
 
             {selectedRequest.status !== "approved" && <p className="mt-4 rounded-lg border border-gray-700 p-3 text-gray-300"><strong>Application reason:</strong> {selectedRequest.statusReason || (selectedRequest.status === "rejected" ? "This earlier application was rejected. The client can apply again to request a fresh eligibility check." : "Awaiting identity verification or application review.")}</p>}
             <div className="flex justify-end gap-3 mt-6">
-              {selectedRequest.status !== "approved" && (
+              {selectedRequest.status !== "approved" && (selectedRequest.canApprove ?? session?.role === "owner") && (
                 <Button
                   onClick={async () => {
                     await approve(selectedRequest.email);
@@ -337,7 +344,7 @@ export default function IBRequestsPage() {
                   text={isApprove ? "Approving..." : selectedRequest.approvalProvider === "veriff" ? "Approve using verified KYC" : "Approve"}
                 />
               )}
-              {selectedRequest.status !== "rejected" && selectedRequest.approvalProvider !== "veriff" && (
+              {partnerAccess && selectedRequest.status !== "rejected" && selectedRequest.approvalProvider !== "veriff" && (
                 <Button
                   onClick={async () => {
                     await reject(selectedRequest.email);
