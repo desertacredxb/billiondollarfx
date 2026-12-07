@@ -165,7 +165,7 @@ test("My Data Bank displays the caller's stock, remarks and pending-lead drill-d
   global.window = { setInterval() {}, clearInterval() {} };
   global.document = { hidden: false, getElementById() { return null; } };
   t.after(() => { global.window = oldWindow; global.document = oldDocument; });
-  const personal = { total: 17, pendingToCall: 3, remarks: { no_answer: 5 }, withoutRemark: 4, websiteRegistrations: 1 };
+  const personal = { total: 17, pendingToCall: 3, awaitingRemark: 2, withRemark: 13, remarks: { no_answer: 5 }, withoutRemark: 4, websiteRegistrations: 1 };
   const { render, loadOverview, click, select, loadRows, requests } = crmPageHarness(
     { role: "manager", email: "caller@example.test", permissions: ["crm", "crm_team"] },
     { myDataBank: personal, dataBank: { total: 9876, available: 456, autoAvailable: 123 } },
@@ -178,6 +178,8 @@ test("My Data Bank displays the caller's stock, remarks and pending-lead drill-d
   assert.match(markup, /My Data Bank/);
   assert.match(markup, /Total leads assigned<\/p><p[^>]*>17</);
   assert.match(markup, /Pending to call<\/p><p[^>]*>3</);
+  assert.match(markup, /Called · remark pending<\/p><p[^>]*>2</);
+  assert.match(markup, /Leads with a saved remark<\/p><p[^>]*>13</);
   assert.doesNotMatch(markup, /9,876|Available to assign|automatic distribution/);
   const remarks = find(bank, node => node.props.stock === personal);
   assert.ok(remarks);
@@ -191,6 +193,23 @@ test("My Data Bank displays the caller's stock, remarks and pending-lead drill-d
   render();
   await loadRows();
   assert.deepEqual(requests, [["pending_to_call", 1], ["outcome_no_answer", 1], ["leads", 1]]);
+});
+
+test("a successful save shows the caller's committed stock before the next report refresh", async t => {
+  const oldWindow = global.window, oldDocument = global.document;
+  global.window = { setInterval() {}, clearInterval() {} };
+  global.document = { hidden: false };
+  t.after(() => { global.window = oldWindow; global.document = oldDocument; });
+  const initial = { total: 2, pendingToCall: 1, withRemark: 0, awaitingRemark: 1 };
+  const page = crmPageHarness({ role: "manager", permissions: ["crm"] }, { myDataBank: initial });
+  page.render(); await page.loadOverview(); await page.loadRows();
+  page.click(page.render(), "Open to call");
+  const saved = { ...initial, total: 3, pendingToCall: 2, withRemark: 1, awaitingRemark: 0, remarks: { language_barrier: 1 } };
+  const details = find(page.render(), node => node.type === LeadDetails);
+  details.props.onSaved(true, "language_barrier", { state: "assigned" }, saved);
+  const bank = find(page.render(), node => node.props["aria-labelledby"] === "data-bank-stock");
+  assert.equal(find(bank, node => node.props.stock === saved).props.stock.remarks.language_barrier, 1);
+  assert.match(renderToStaticMarkup(bank), /Leads with a saved remark<\/p><p[^>]*>1</);
 });
 
 test("a data manager starts in the team bank and can switch to their own calling queue", async t => {
@@ -300,7 +319,7 @@ test("9ance agents see their dialer on an assigned lead and cannot call an opted
 test("agents have the requested call outcomes, in-CRM Telegram and standalone reminders on an open lead", () => {
   const view = props => renderToStaticMarkup(React.createElement(LeadDetails, { lead, owner: false, mode: "live", ...props }));
   const markup = view({});
-  for (const label of ["Ringing but no response", "Switched off", "Not reachable", "Call back", "Follow up", "Number forwarded to voicemail"]) {
+  for (const label of ["Ringing but no response", "Switched off", "Not reachable", "Call back", "Follow up", "Number forwarded to voicemail", "No Incoming Calls", "Language Barrier", "Invalid Number"]) {
     assert.match(markup, new RegExp(">" + label + "</option>"));
   }
   assert.match(markup, /Telegram inbox/);
@@ -354,7 +373,13 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
     async unhold() { holdRequests.push("resume"); }
     async hangup() { this.delegate.onCallHangup(); }
   }
+  const attempts = [], reservations = [];
   const transport = { post: async (path, body) => {
+    if (path.endsWith("/browser-dial/attempt")) {
+      attempts.push(body);
+      return { data: null };
+    }
+    reservations.push(body.requestId);
     assert.ok(path.endsWith("/browser-dial")); assert.equal(body.leadId, "assigned");
     return { data: { phone: "+12025550100" } };
   } };
@@ -396,6 +421,7 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   assert.equal(pad().ready, false);
   await assert.rejects(controls.current.dial({ leadId: "assigned" }), /Finish the current call/);
   assert.equal(sent, 1);
+  assert.equal(attempts.length, 0);
   assert.doesNotMatch(renderToStaticMarkup(render()), /Connected|Ringing/);
   sip.events.onProgress({ message: { statusCode: 180 } });
   assert.match(renderToStaticMarkup(render()), /Ringing/);
@@ -406,6 +432,7 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   sip.delegate.onCallAnswered();
   assert.match(renderToStaticMarkup(render()), /Connected/);
   assert.equal(played, 1);
+  assert.deepEqual(attempts, [{ phone: "+12025550100", requestId: reservations[0] }]);
   button("Mute").props.onClick();
   assert.equal(sip.isMuted(), true);
   const holdButton = button("Hold call");
@@ -431,6 +458,8 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   assert.equal(button("Unmute"), undefined);
   await controls.current.dial({ leadId: "assigned" });
   sip.delegate.onCallAnswered();
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[1].requestId, reservations[1]);
   assert.ok(button("Mute"));
   assert.equal(button("Hold call").props.disabled, false);
   await button("End call").props.onClick();

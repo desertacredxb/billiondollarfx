@@ -380,6 +380,8 @@ export default function CrmPage() {
   ] as const : [
     ["all", "Total leads assigned", stock?.total, "View my leads"],
     ["pending_to_call", "Pending to call", overview?.myDataBank?.pendingToCall, "View pending leads"],
+    ["awaiting_outcome", "Called · remark pending", overview?.myDataBank?.awaitingRemark, "View calls needing a remark"],
+    ["with_remark", "Leads with a saved remark", overview?.myDataBank?.withRemark, "View remarked leads"],
   ] as const;
   const hasLine = !team && agents[0]?.dialer === "9ance" && agents[0]?.dialerMapped && overview?.indiaVoiceConfigured;
   const sipUser = hasLine && canAssign ? agents[0]?.indiaVoiceSipUser : undefined;
@@ -443,7 +445,7 @@ export default function CrmPage() {
       {!ibSection && (readError || actionError) && <p role="alert" className="rounded-lg border border-red-700/70 bg-red-950/50 p-3 text-sm text-red-200">{actionError || readError}</p>}
       {!ibSection && notice && <p role="status" className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{notice}</p>}
       {!ibSection && countsDelayed && (!overview || overview.day !== day) && <p role="status" className="text-sm text-amber-200">Dialer totals could not be refreshed for this date.</p>}
-      {sipUser && <BrowserPhone key={[session?.email, sipUser].join(":")} user={sipUser} controls={headset} contactRevision={contactRevision} activeCallOnly={!!ibSection} onNumberSaved={refresh} />}
+      {sipUser && <BrowserPhone key={[session?.email, sipUser].join(":")} user={sipUser} controls={headset} contactRevision={contactRevision} activeCallOnly={!!ibSection} onBankChange={refresh} />}
       {ibSection ? <>
         <nav aria-label="IB dashboard sections" className="flex flex-wrap gap-2">
           {ibMenu.map(item => <a key={item.id} href={"#" + item.id} aria-current={ibSection === item.id ? "page" : undefined}
@@ -477,7 +479,7 @@ export default function CrmPage() {
         </p>
         <section id="team-data" className={cardClass + " scroll-mt-20"} aria-labelledby="data-bank-stock">
           <h2 className="text-lg font-semibold" id="data-bank-stock">{teamRecords ? "Current Data Bank" : "My Data Bank"}</h2>
-          <p className="mt-1 text-sm text-slate-400">{teamRecords ? "Current stock across all dates." : "Your currently assigned leads across all dates. Pending to call includes fresh leads awaiting their first call."}</p>
+          <p className="mt-1 text-sm text-slate-400">{teamRecords ? "Current stock across all dates." : "Your assigned leads across all dates. Saving a remark can add a fresh lead to your pending calls."}</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {stockCards.map(([list, label, count, action]) =>
               <div key={list} className="rounded-lg border border-slate-700 p-3">
@@ -547,7 +549,8 @@ export default function CrmPage() {
         {selected && <LeadDetails figures={financials[selected.id]} key={selected.id + String(openAssignment)} startAssignment={openAssignment} lead={selected} owner={owner} agents={agents} readOnly={readOnly || managerBank} teamBank={managerBank} browserDial={browserDial} allowNext={!teamRecords && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
           setSelected(current => current?.id === selected.id ? { ...current, ...fields } : current);
           refresh();
-        }} onSaved={(next, outcome, replacement) => {
+        }} onSaved={(next, outcome, replacement, myDataBank) => {
+          if (myDataBank) setOverview(current => current?.myDataBank ? { ...current, myDataBank } : current);
           if (activeLead.current === selected.id) {
             openLead(null);
             if (next && replacement?.lead) openLead(replacement.lead);
