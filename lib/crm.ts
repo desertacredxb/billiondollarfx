@@ -87,6 +87,7 @@ export type Overview = {
   myDataBank?: PersonalDataBank | null;
   pending: number | null;
   agents: Agent[];
+  teamReportAgents?: Agent[];
   indiaVoiceConfigured?: boolean;
 };
 

@@ -12,6 +12,7 @@ import { useAdminSession } from "../../../../lib/adminSession";
 import DataBankRemarks from "../../../../components/crm/DataBankRemarks";
 import LeadDetails from "../../../../components/crm/LeadDetails";
 import LeadBoard from "../../../../components/crm/LeadBoard";
+import CallingPeriod from "../../../../components/crm/CallingPeriod";
 import CallPay from "../../../../components/crm/CallPay";
 import LeadDistribution from "../../../../components/crm/LeadDistribution";
 import BrowserPhone, { type PhoneControls } from "../../../../components/crm/BrowserPhone";
@@ -97,6 +98,7 @@ export default function CrmPage() {
   const readOnly = !owner && !!session?.permissions?.includes("crm_view") && !session.permissions.includes("crm");
   const reportOnly = !owner && !readOnly && !!session?.permissions?.includes("crm_team") && !session.permissions.includes("crm");
   const team = owner || readOnly || reportOnly;
+  const callerWithTeamReport = session?.role === "manager" && session.permissions.includes("crm") && session.permissions.includes("crm_team");
   const hash = useCrmHash();
   const requestedIbSection = ibSectionFor(hash);
   const ibSection = owner || (!team && session?.permissions?.includes("crm")) ? requestedIbSection : null;
@@ -358,6 +360,8 @@ export default function CrmPage() {
   }
 
   const agents = overview?.agents || [];
+  const reportAgents = team ? agents : callerWithTeamReport ? overview?.teamReportAgents : undefined;
+  const reportingMembers = callerWithTeamReport ? reportAgents?.filter(hasCallReport) : undefined;
   const target = overview?.target || 90;
   const uniqueConnected = agents.reduce((sum, agent) => sum + (agent.uniqueConnected || 0), 0);
   const reportedAgents = agents.filter(hasCallReport);
@@ -465,7 +469,9 @@ export default function CrmPage() {
         <IbReferrals key={[contactRevision, session?.email, ibAgent, ibSection, ibSection === "ib-clients" ? ibSearch : "", day].join("|")}
           section={ibSection} day={day} agent={owner ? ibAgent : ""} search={ibSection === "ib-clients" ? ibSearch : ""} owner={owner} team={team} version={version} />
       </> : <>
+      {session && <CallingPeriod key={session.email} day={day} version={version} team={team || callerWithTeamReport} />}
       {overview && overview.day === day && <>
+        {callerWithTeamReport && <h2 className="text-lg font-semibold">My calling progress</h2>}
         <section aria-label="Calling progress" className={"grid gap-3 sm:grid-cols-2 " + "xl:grid-cols-4"}>
           <Metric label="Unique connected customers" value={hasUnique ? number.format(uniqueConnected) + " / " + dailyTarget : waiting} detail={hasUnique ? "Each customer counts once per agent per day." : "Daily target " + dailyTarget} />
           <Metric label="Ready leads and callbacks" value={number.format(ready)} />
@@ -477,6 +483,20 @@ export default function CrmPage() {
           {team ? "Staff calling uses 9ance." : sipUser ? "Call your assigned leads with the CRM headset." :
             !overview.indiaVoiceConfigured ? "9ance service unavailable." : hasLine ? "9ance headset setup pending." : "9ance line pending."}
         </p>
+        {reportAgents && <section className={cardClass} aria-labelledby="crm-team">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="crm-team" className="text-lg font-semibold">Team calling report</h2>
+            {owner && <Link href="/staff-users" className={secondaryClass}>Manage CRM agents</Link>}
+          </div>
+          {reportingMembers && <p className="mt-1 text-sm text-slate-300">Team connected calls · {reportingMembers.length
+            ? number.format(reportingMembers.reduce((total, agent) => total + agent.connected, 0)) : "Awaiting 9ance"} · {reportingMembers.length} of {reportAgents.length} agents reporting</p>}
+          {reportAgents.length ? <div className="mt-4 overflow-x-auto">
+            <table className="w-full whitespace-nowrap text-left text-sm">
+              <thead className="text-xs text-slate-300"><tr>{["Agent", "Ready", "Logged", "Unique pickups", "Pickups left", "Connected calls", "Talk time", "Overdue now", "Member status", ...(owner ? ["Agent dialer"] : [])].map(label => <th scope="col" className="px-3 py-2" key={label}>{label}</th>)}</tr></thead>
+              <tbody>{reportAgents.map(agent => <AgentRow key={[agent.id, agent.indiaVoiceDeskphone, agent.indiaVoiceAgentNumber, agent.indiaVoiceSipUser, agent.indiaVoiceExtension].join(":")} agent={agent} target={target} editable={owner} onSave={refresh} />)}</tbody>
+            </table>
+          </div> : <p className="mt-3 text-sm text-slate-300">No active CRM callers for this report.</p>}
+        </section>}
         <section id="team-data" className={cardClass + " scroll-mt-20"} aria-labelledby="data-bank-stock">
           <h2 className="text-lg font-semibold" id="data-bank-stock">{teamRecords ? "Current Data Bank" : "My Data Bank"}</h2>
           <p className="mt-1 text-sm text-slate-400">{teamRecords ? "Current stock across all dates." : "Your assigned leads across all dates. Saving a remark can add a fresh lead to your pending calls."}</p>
@@ -526,19 +546,6 @@ export default function CrmPage() {
           </div>}
         </section>
       )}
-
-      {team && overview?.day === day && <section className={cardClass} aria-labelledby="crm-team">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="crm-team" className="text-lg font-semibold">Team calling report</h2>
-          {owner && <Link href="/staff-users" className={secondaryClass}>Manage CRM agents</Link>}
-        </div>
-        {agents.length ? <div className="mt-4 overflow-x-auto">
-          <table className="w-full whitespace-nowrap text-left text-sm">
-            <thead className="text-xs text-slate-300"><tr>{["Agent", "Ready", "Logged", "Unique pickups", "Pickups left", "Connected calls", "Talk time", "Overdue now", "Member status", ...(owner ? ["Agent dialer"] : [])].map(label => <th scope="col" className="px-3 py-2" key={label}>{label}</th>)}</tr></thead>
-            <tbody>{agents.map(agent => <AgentRow key={[agent.id, agent.indiaVoiceDeskphone, agent.indiaVoiceAgentNumber, agent.indiaVoiceSipUser, agent.indiaVoiceExtension].join(":")} agent={agent} target={target} editable={owner} onSave={refresh} />)}</tbody>
-          </table>
-        </div> : <p className="mt-3 text-sm text-slate-300">Enable CRM-only access in Staff Users to start assigning leads.</p>}
-      </section>}
 
       {!team && agents[0] && <p className="text-sm" role="status">{agents[0].attendance?.onDuty ? "Checked in · " + dubaiTime(agents[0].attendance.firstIn) + " Dubai" : "No active CRM shift recorded"}</p>}
       {owner && <CallPay day={day} agents={agents} version={version} />}
