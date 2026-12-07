@@ -225,7 +225,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
           },
           onReject: ({ message }) => {
             if (attempt.current !== call) return;
-            if ([480, 486, 600, 603].includes(message.statusCode)) call.reportAttempt?.();
+            if (message.statusCode !== undefined && [480, 486, 600, 603].includes(message.statusCode)) call.reportAttempt?.();
             call.rejected = "9ance ended the attempt (SIP " + message.statusCode + ").";
             setMessage(call.rejected);
           },
