@@ -106,6 +106,37 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
   return { render, loadRows, loadOverview, select, click, requests, reads };
 }
 
+test("calling progress distinguishes a missing report from a reported zero or a partial team total", async t => {
+  const oldWindow = global.window, oldDocument = global.document;
+  global.window = { setInterval() {}, clearInterval() {} };
+  global.document = { hidden: false };
+  t.after(() => { global.window = oldWindow; global.document = oldDocument; });
+
+  const agent = { id: "caller", name: "Caller", dialerMapped: true, providerReported: false,
+    verified: 0, connected: 0, uniqueConnected: 0, logged: 7, ready: 3, talkSeconds: 0 };
+  const staff = { role: "manager", permissions: ["crm"], email: "caller@example.test" };
+  async function cards(agents, session = staff) {
+    const page = crmPageHarness(session, { agents, indiaVoiceConfigured: true, target: 90 });
+    page.render();
+    await page.loadOverview();
+    const progress = find(page.render(), node => node.props["aria-label"] === "Calling progress");
+    const metric = label => find(progress, node => node.props.label === label).props;
+    return { calls: metric("Connected calls"), unique: metric("Unique connected customers"), logged: metric("Outcomes logged") };
+  }
+  const missing = await cards([agent]);
+  assert.equal(missing.calls.value, "Awaiting 9ance");
+  assert.equal(missing.unique.detail, "Daily target 90");
+  assert.equal(missing.logged.value, "7");
+  assert.equal((await cards([{ ...agent, dialerMapped: false }])).calls.value, "Line setup pending");
+  const noPickup = await cards([{ ...agent, providerReported: true }]);
+  assert.equal(noPickup.calls.value, "0");
+  assert.equal(noPickup.unique.value, "0 / 90");
+  const partial = await cards([agent, { ...agent, id: "other", connected: 5, uniqueConnected: 4 }], { role: "owner" });
+  assert.equal(partial.calls.value, "5");
+  assert.match(partial.calls.detail, /1 of 2 agents/);
+  assert.equal(partial.unique.value, "4 / 180");
+});
+
 test("a selected lead list stays selected when Data bank is opened again", async () => {
   const { render, loadRows, select, click, requests } = crmPageHarness();
   select(render()).props.onChange({ target: { value: "follow_ups" } });
