@@ -84,6 +84,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../components/crm/IbReferrals": () => null,
     "../../../../components/crm/LeadBoard": () => null,
     "../../../../components/crm/CallPay": () => null,
+    "../../../../components/crm/CallingPeriod": () => null,
     "../../../../components/crm/LeadDistribution": () => null,
     "../../../../components/crm/BrowserPhone": () => null,
     "../../../../components/crm/CallAssistant": () => null,
@@ -135,6 +136,30 @@ test("calling progress distinguishes a missing report from a reported zero or a 
   assert.equal(partial.calls.value, "5");
   assert.match(partial.calls.detail, /1 of 2 agents/);
   assert.equal(partial.unique.value, "4 / 180");
+});
+
+test("a calling team leader sees read-only member counts alongside their personal calling progress", async t => {
+  const oldWindow = global.window, oldDocument = global.document;
+  global.window = { setInterval() {}, clearInterval() {} };
+  global.document = { hidden: false };
+  t.after(() => { global.window = oldWindow; global.document = oldDocument; });
+  const leader = { id: "leader", name: "Leader", providerReported: false,
+    verified: 0, connected: 0, uniqueConnected: 0, logged: 0, ready: 3, talkSeconds: 0 };
+  const member = { ...leader, id: "member", name: "Team member", providerReported: true, connected: 8, uniqueConnected: 5 };
+  const response = { agents: [leader], teamReportAgents: [member, leader], target: 90 };
+  for (const permissions of [["crm", "crm_team", "crm_data_bank", "crm_view"], ["crm", "crm_data_bank"]]) {
+    const page = crmPageHarness({ role: "manager", permissions }, response);
+    page.render(); await page.loadOverview();
+    const tree = page.render();
+    assert.equal(find(tree, node => node.props.label === "Connected calls").props.value, "Awaiting 9ance");
+    const table = find(tree, node => node.props["aria-labelledby"] === "crm-team");
+    if (permissions.includes("crm_team")) {
+      const markup = renderToStaticMarkup(table);
+      assert.match(markup, /Team connected calls · 8 · 1 of 2 agents reporting/);
+      assert.match(markup, /Team member<.*?>5 \/ 90<.*?>8<\/td>/s);
+      assert.doesNotMatch(markup, /Provider deskphone|Agent dialer/);
+    } else assert.equal(table, undefined);
+  }
 });
 
 test("a selected lead list stays selected when Data bank is opened again", async () => {
