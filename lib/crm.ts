@@ -10,7 +10,10 @@ export const OUTCOME_LABELS = {
   number_forwarded_to_voicemail: "Number forwarded to voicemail",
   no_answer: "No answer",
   busy: "Busy",
+  no_incoming_calls: "No Incoming Calls",
+  language_barrier: "Language Barrier",
   wrong_number: "Wrong number",
+  invalid_number: "Invalid Number",
   number_not_in_use: "Number not in use",
   connected: "Connected",
   not_interested: "Not interested",
@@ -30,6 +33,7 @@ export const LEAD_LISTS = {
   unassigned: "Available for assignment",
   pending_to_call: "Pending to call",
   without_remark: "No remark yet",
+  with_remark: "Leads with a saved remark",
   awaiting_outcome: "Attempted · outcome pending",
   registrations: "Website registrations",
   follow_ups: "Follow-ups",
@@ -72,13 +76,15 @@ export type DataBankSummary = {
   websiteRegistrations?: number;
 };
 
+export type PersonalDataBank = DataBankSummary & { pendingToCall: number; awaitingRemark?: number; withRemark?: number };
+
 export type Overview = {
   day: string;
   target: number;
   owner: boolean;
   dataBank?: (DataBankSummary & { available: number; autoAvailable: number }) | null;
   dataBankAgents?: { id: string; name: string }[];
-  myDataBank?: (DataBankSummary & { pendingToCall: number }) | null;
+  myDataBank?: PersonalDataBank | null;
   pending: number | null;
   agents: Agent[];
   indiaVoiceConfigured?: boolean;

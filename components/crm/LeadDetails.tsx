@@ -5,12 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { MessageCircle, Phone, Send, X } from "lucide-react";
 import WorkChat from "./WorkChat";
 import api from "../../lib/apiClient";
-import { canCallLead, buttonClass, cardClass, crmApi, crmError, dubaiTime, fieldClass, leadChatLinks, OUTCOME_LABELS, secondaryClass, type Agent, type BrowserDial, type Lead, type Replacement } from "../../lib/crm";
+import { canCallLead, buttonClass, cardClass, crmApi, crmError, dubaiTime, fieldClass, leadChatLinks, OUTCOME_LABELS, secondaryClass, type Agent, type BrowserDial, type Lead, type PersonalDataBank, type Replacement } from "../../lib/crm";
 
 type Outcome = keyof typeof OUTCOME_LABELS;
 type Activity = { _id: string; kind: "outcome" | "hashmi" | "indiavoice"; occurredAt: string; outcome?: Outcome; note?: string; attempted?: boolean;
   followUpAt?: string; connected?: boolean; talkSeconds?: number; hashmiExportStatus?: string };
-const closedOutcomes = new Set<Outcome>(["wrong_number", "number_not_in_use", "not_interested", "do_not_call"]);
+const closedOutcomes = new Set<Outcome>(["invalid_number", "wrong_number", "number_not_in_use", "not_interested", "do_not_call"]);
 
 export default function LeadDetails({ lead, figures, owner, startAssignment = false, readOnly = false, teamBank = false, browserDial, agents = [], onClose, onChange, onSaved, allowNext = false }: {
   lead: Lead;
@@ -23,7 +23,7 @@ export default function LeadDetails({ lead, figures, owner, startAssignment = fa
   agents?: Agent[];
   onClose: () => void;
   onChange: (fields: Partial<Pick<Lead, "name" | "email" | "status" | "followUpAt" | "assignedTo" | "assignmentPending">>) => void;
-  onSaved: (next: boolean, outcome: Outcome, replacement?: Replacement) => void;
+  onSaved: (next: boolean, outcome: Outcome, replacement?: Replacement, bank?: PersonalDataBank) => void;
   allowNext?: boolean;
 }) {
   const [history, setHistory] = useState<Activity[]>([]);
@@ -133,9 +133,9 @@ export default function LeadDetails({ lead, figures, owner, startAssignment = fa
     setError("");
     setResult("");
     try {
-      const response = await api.post<{ replacement?: Replacement }>(crmApi + "/leads/" + lead.id + "/outcome", { requestId: key, ...data });
+      const response = await api.post<{ replacement?: Replacement; myDataBank?: PersonalDataBank }>(crmApi + "/leads/" + lead.id + "/outcome", { requestId: key, ...data });
       setOutcomeRequest(undefined);
-      onSaved(next, nextOutcome, response.data.replacement);
+      onSaved(next, nextOutcome, response.data.replacement, response.data.myDataBank);
     } catch (error) {
       setError(crmError(error, "The outcome could not be saved."));
     } finally { setBusy(false); }

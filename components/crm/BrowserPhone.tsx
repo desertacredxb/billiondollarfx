@@ -13,6 +13,7 @@ type Call = {
   ending?: boolean;
   stopTone?: () => void;
   rejected?: string;
+  reportAttempt?: () => void;
   requestedHold?: boolean;
 };
 export type PhoneControls = { dial: BrowserDial };
@@ -34,13 +35,14 @@ function ring(context: AudioContext) {
   return () => { window.clearInterval(timer); tone.stop(); tone.disconnect(); volume.disconnect(); };
 }
 
-export default function BrowserPhone({ user, controls, contactRevision = 0, activeCallOnly = false, onNumberSaved }: { user: string; controls: Ref<PhoneControls>; contactRevision?: number; activeCallOnly?: boolean; onNumberSaved?: () => void }) {
+export default function BrowserPhone({ user, controls, contactRevision = 0, activeCallOnly = false, onBankChange }: { user: string; controls: Ref<PhoneControls>; contactRevision?: number; activeCallOnly?: boolean; onBankChange?: () => void }) {
   const [connection, setConnection] = useState<"offline" | "connecting" | "ready">("offline");
   const [message, setMessage] = useState("");
   const [phase, setPhase] = useState<"idle" | "dialing" | "answered" | "ending">("idle");
   const [muted, setMuted] = useState(false);
   const [hold, setHold] = useState<"off" | "holding" | "on" | "resuming">("off");
   const [playBlocked, setPlayBlocked] = useState(false);
+  const [bankNotice, setBankNotice] = useState("");
   const dialRevision = useRef(contactRevision);
   const visibleMessage = contactRevision === dialRevision.current ? message : message.replace(/\+\d{7,15}/g, "••••••");
   const password = useRef<HTMLInputElement>(null);
@@ -131,6 +133,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
         onCallReceived() { void client.decline().catch(() => {}); },
         onCallAnswered() {
           if (!current() || !attempt.current || attempt.current.ending) return;
+          attempt.current.reportAttempt?.();
           attempt.current.stopTone?.();
           attempt.current.stopTone = undefined;
           setPhase("answered");
@@ -181,17 +184,27 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
     setPhase("dialing");
     setMuted(false);
     setHold("off");
+    setBankNotice("");
     setMessage("Preparing call…");
     try {
       context.current ??= new AudioContext();
       await context.current.resume();
       if (attempt.current !== call) return;
+      const requestId = crypto.randomUUID();
       const { data } = await api.post<{ phone: string }>(crmApi + "/browser-dial", {
-        ...target, sipUser: user, requestId: crypto.randomUUID(),
+        ...target, sipUser: user, requestId,
       }, { signal: call.controller.signal });
       if (attempt.current !== call) return;
       if (!/^\+[1-9]\d{6,14}$/.test(data.phone)) throw new Error("Invalid assigned number.");
-      if ("phone" in target) onNumberSaved?.();
+      if ("phone" in target) onBankChange?.();
+      call.reportAttempt = () => {
+        // SIP can report ringing, early media and an answer for the same attempt.
+        delete call.reportAttempt;
+        const persist = () => api.post(crmApi + "/browser-dial/attempt", { phone: data.phone, requestId });
+        void persist().catch(persist).then(() => onBankChange?.()).catch(() => {
+          setBankNotice("My Data Bank could not refresh this attempt. Save the lead remark to update it.");
+        });
+      };
       call.invited = true;
       dialRevision.current = contactRevision;
       setMessage("Dialing " + data.phone);
@@ -199,6 +212,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
         requestDelegate: {
           onProgress: ({ message }) => {
             if (attempt.current !== call || call.ending) return;
+            if (message.statusCode === 180 || message.statusCode === 183) call.reportAttempt?.();
             if (message.statusCode === 180) {
               setMessage("Ringing " + data.phone);
               if (!call.stopTone && context.current) call.stopTone = ring(context.current);
@@ -211,6 +225,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
           },
           onReject: ({ message }) => {
             if (attempt.current !== call) return;
+            if ([480, 486, 600, 603].includes(message.statusCode)) call.reportAttempt?.();
             call.rejected = "9ance ended the attempt (SIP " + message.statusCode + ").";
             setMessage(call.rejected);
           },
@@ -268,6 +283,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
   return <section hidden={activeCallOnly && phase === "idle"} className={cardClass} aria-label="CRM headset">
     <h2 className="font-semibold">9ance headset</h2>
     <audio ref={audio} autoPlay />
+    {bankNotice && <p role="status" className="text-sm text-amber-200">{bankNotice}</p>}
     {connection === "offline" && <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void connect(); }}>
       <label className="text-sm">SIP password for {user}
         <input ref={password} type="password" autoComplete="off" required maxLength={256} className={fieldClass + " mt-1 block"} />
