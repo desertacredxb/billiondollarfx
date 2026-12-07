@@ -5,7 +5,7 @@ import api from "../../lib/apiClient";
 import { cardClass, crmApi, crmError, dubaiDate, fieldClass } from "../../lib/crm";
 
 type CallRow = { id: string; name: string; connected: number; unique: number; monthlyTarget: number | null; pending: number | null; shortToDate: number | null };
-type CallPeriod = { from: string; through: string; until: string; scheduleAvailable: boolean; rows: CallRow[] };
+type CallPeriod = { from: string; through: string; until: string; scheduleAvailable: boolean; rows: CallRow[]; teamTotals: Omit<CallRow, "id" | "name"> & { scheduled: number; accounts: number } };
 const number = new Intl.NumberFormat("en-GB");
 const dates = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const dateLabel = (day: string) => dates.format(new Date(day + "T00:00:00Z"));
@@ -39,10 +39,7 @@ export default function CallingPeriod({ day, team, version }: { day: string; tea
   }, [allowed, open, through, version]);
   const current = report?.through === through ? report : null;
   const rows = current?.rows || [];
-  const scheduled = rows.filter(row => row.monthlyTarget != null);
-  const total = (key: "connected" | "unique") => rows.reduce((sum, row) => sum + row[key], 0);
-  const subtotal = (key: "monthlyTarget" | "pending" | "shortToDate") =>
-    scheduled.length ? scheduled.reduce((sum, row) => sum + (row[key] ?? 0), 0) : null;
+  const totals = current?.teamTotals;
   return <section id="monthly-calling" className={cardClass} aria-label="Monthly calling report">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <button type="button" className="text-lg font-semibold" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -67,13 +64,13 @@ export default function CallingPeriod({ day, team, version }: { day: string; tea
             {[row.connected, row.unique, row.monthlyTarget, row.pending, row.shortToDate].map((value, i) =>
               <td key={i} className="p-2 tabular-nums">{display(value)}</td>)}
           </tr>)}</tbody>
-          {team && rows.length > 0 && <tfoot><tr className="border-t border-slate-600 font-semibold">
+          {totals && <tfoot><tr className="border-t border-slate-600 font-semibold">
             <th className="p-2" scope="row">Team total</th>
-            {[total("connected"), total("unique"), subtotal("monthlyTarget"), subtotal("pending"), subtotal("shortToDate")].map((value, i) =>
+            {[totals.connected, totals.unique, totals.monthlyTarget, totals.pending, totals.shortToDate].map((value, i) =>
               <td key={i} className="p-2 tabular-nums">{display(value)}</td>)}</tr></tfoot>}
         </table></div>
         {!current.scheduleAvailable ? <p role="status" className="mt-2 text-sm text-amber-200">HR schedules could not be refreshed. Targets and pending counts will appear when schedules are available.</p> :
-          scheduled.length < rows.length && <p className="mt-2 text-sm text-amber-200">— means HR schedule pending. {team && `Target and pending totals cover ${scheduled.length} of ${rows.length} accounts.`}</p>}
+          totals && totals.scheduled < totals.accounts && <p className="mt-2 text-sm text-amber-200">— means HR schedule pending. Team target and pending totals cover {totals.scheduled} of {totals.accounts} accounts.</p>}
       </>}
     </>}
   </section>;
