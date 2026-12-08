@@ -339,18 +339,19 @@ export default function CrmPage() {
   }
 
   const agents = overview?.agents || [];
-  const reportAgents = team ? agents : callerWithTeamReport ? overview?.teamReportAgents : undefined;
+  const callingAgents = agents.filter(agent => agent.callTarget !== null);
+  const reportAgents = team ? callingAgents : callerWithTeamReport ? overview?.teamReportAgents?.filter(agent => agent.callTarget !== null) : undefined;
   const reportingMembers = callerWithTeamReport ? reportAgents?.filter(hasCallReport) : undefined;
   const target = overview?.target || 90;
-  const uniqueConnected = agents.reduce((sum, agent) => sum + (agent.uniqueConnected || 0), 0);
-  const reportedAgents = agents.filter(hasCallReport);
+  const uniqueConnected = callingAgents.reduce((sum, agent) => sum + (agent.uniqueConnected || 0), 0);
+  const reportedAgents = callingAgents.filter(hasCallReport);
   const connected = reportedAgents.reduce((sum, agent) => sum + agent.connected, 0);
   const hasUnique = reportedAgents.some(agent => typeof agent.uniqueConnected === "number");
-  const dailyTarget = number.format(team ? agents.length * target : target);
+  const dailyTarget = number.format(team || agents.length ? callingAgents.reduce((sum, agent) => sum + (agent.callTarget ?? target), 0) : target);
   const waiting = !team && agents[0]?.dialerMapped === false && overview?.indiaVoiceConfigured &&
     (!agents[0].indiaVoiceDeskphone || !agents[0].indiaVoiceAgentNumber) ? "Line setup pending" : "Awaiting 9ance";
   const reportDetail = reportedAgents.length
-    ? (team ? "Call records received for " + reportedAgents.length + " of " + agents.length + " agents." : "Confirmed pickups received so far.")
+    ? (team ? "Call records received for " + reportedAgents.length + " of " + callingAgents.length + " agents." : "Confirmed pickups received so far.")
     : "No dialer records received for this date.";
   const ready = agents.reduce((sum, agent) => sum + agent.ready, 0);
   const logged = agents.reduce((sum, agent) => sum + agent.logged, 0);
@@ -474,7 +475,7 @@ export default function CrmPage() {
           {reportAgents.length ? <div className="mt-4 overflow-x-auto">
             <table className="w-full whitespace-nowrap text-left text-sm">
               <thead className="text-xs text-slate-300"><tr>{["Agent", "Ready", "Logged", "Unique pickups", "Pickups left", "Connected calls", "Talk time", "Overdue now", "Member status", ...(owner ? ["Agent dialer"] : [])].map(label => <th scope="col" className="px-3 py-2" key={label}>{label}</th>)}</tr></thead>
-              <tbody>{reportAgents.map(agent => <AgentRow key={[agent.id, agent.indiaVoiceDeskphone, agent.indiaVoiceAgentNumber, agent.indiaVoiceSipUser, agent.indiaVoiceExtension].join(":")} agent={agent} target={target} editable={owner} onSave={refresh} />)}</tbody>
+              <tbody>{reportAgents.map(agent => <AgentRow key={[agent.id, agent.indiaVoiceDeskphone, agent.indiaVoiceAgentNumber, agent.indiaVoiceSipUser, agent.indiaVoiceExtension].join(":")} agent={agent} target={agent.callTarget ?? target} editable={owner} onSave={refresh} />)}</tbody>
             </table>
           </div> : <p className="mt-3 text-sm text-slate-300">No active CRM callers for this report.</p>}
         </section>}

@@ -6,8 +6,11 @@ import { useAdminSession } from "../../../../lib/adminSession";
 
 import AgentDialerForm, { type AgentLine } from "../../../../components/crm/AgentDialerForm";
 
-interface StaffUser extends AgentLine { canEditAccount?: boolean; id: string; email: string; fullName: string; role: "owner" | "manager"; enabled: boolean; permissions: AdminPermission[]; setupComplete: boolean; lastLoginAt: string | null }
+type SalesMetric = "ftd" | "usd";
+type CrmTargets = { dailyCalls: number; joiningDate: string | null; sales?: { metric: SalesMetric; monthlyTarget: number } };
+interface StaffUser extends AgentLine { canEditAccount?: boolean; id: string; email: string; fullName: string; role: "owner" | "manager"; enabled: boolean; permissions: AdminPermission[]; setupComplete: boolean; lastLoginAt: string | null; crmTargets?: CrmTargets }
 const fieldClass = "mt-2 w-full rounded-lg border border-slate-600 bg-[#080f1c] p-3 text-white";
+const defaultTargets = { dailyCalls: "90", joiningDate: "", metric: "" as SalesMetric | "", monthly: "" };
 export default function StaffUsers() {
   const session = useAdminSession();
   const owner = session?.role === "owner";
@@ -17,6 +20,8 @@ export default function StaffUsers() {
   const [name, setName] = useState(""), [email, setEmail] = useState("");
   const [permissions, setPermissions] = useState<AdminPermission[]>(["support", "enquiries"]);
   const [editing, setEditing] = useState<StaffUser | null>(null);
+  const [targets, setTargets] = useState(defaultTargets);
+  const setAgentTargets = !editing && (!owner || (permissions.includes("crm") && !permissions.includes("crm_staff")));
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try { const { data } = await api.get(`${process.env.NEXT_PUBLIC_API_BASE}/api/staff?page=${page}&archived=${archived}`); setUsers(data.data); setPages(data.pages); }
@@ -24,16 +29,20 @@ export default function StaffUsers() {
     finally { setLoading(false); }
   }, [page, archived]);
   useEffect(() => { void load(); }, [load]);
-  function reset() { setEditing(null); setName(""); setEmail(""); setPermissions(["support", "enquiries"]); }
+  function reset() { setEditing(null); setName(""); setEmail(""); setPermissions(["support", "enquiries"]); setTargets(defaultTargets); }
   function edit(user: StaffUser) { setEditing(user); setName(user.fullName); setEmail(user.email); setPermissions(user.permissions); setMessage(""); setError(""); }
   async function save(event: FormEvent) {
     event.preventDefault(); if (busy) return;
     setBusy(true); setError(""); setMessage("");
     try {
       const fullName = name.trim();
+      const crmTargets: CrmTargets | undefined = setAgentTargets ? {
+        dailyCalls: Number(targets.dailyCalls), joiningDate: targets.joiningDate || null,
+        ...(targets.metric && { sales: { metric: targets.metric, monthlyTarget: targets.metric === "usd" ? Math.round(Number(targets.monthly) * 100) : Number(targets.monthly) } }),
+      } : undefined;
       const result = editing
         ? await api.patch(`${process.env.NEXT_PUBLIC_API_BASE}/api/staff/${editing.id}`, owner ? { fullName, permissions } : { fullName })
-        : await api.post(`${process.env.NEXT_PUBLIC_API_BASE}/api/staff`, { fullName, email: email.trim(), permissions: owner ? permissions : ["crm"] });
+        : await api.post(`${process.env.NEXT_PUBLIC_API_BASE}/api/staff`, { fullName, email: email.trim(), permissions: owner ? permissions : ["crm"], ...(crmTargets && { crmTargets }) });
       setMessage(result.data.message); reset(); await load();
     } catch (err) { setError(api.isAxiosError(err) ? err.response?.data?.message || "Unable to save this manager." : "Unable to save this manager."); }
     finally { setBusy(false); }
@@ -69,6 +78,12 @@ export default function StaffUsers() {
           {owner && user.role === "manager" && !user.enabled && <button type="button" disabled={busy}
             onClick={() => changeArchive(user)} className="rounded border border-slate-500 px-3 py-2 text-sm">{archived ? "Restore staff user" : "Archive staff user"}</button>}</div>
           {owner && <p className="mt-3 text-sm text-slate-400">{user.role === "owner" ? "All permissions, staff management and activity history" : user.permissions.map(permission => managerPermissions[permission]).join(" · ")}</p>}
+          {user.crmTargets && <p className="mt-2 text-sm text-slate-300">
+            {user.crmTargets.dailyCalls} unique calls per working day
+            {user.crmTargets.sales?.metric && " · " + (user.crmTargets.sales.metric === "ftd"
+              ? user.crmTargets.sales.monthlyTarget + " monthly FTDs"
+              : "USD " + (user.crmTargets.sales.monthlyTarget / 100).toLocaleString("en-GB") + " monthly deposit target")}
+          </p>}
           {!owner && user.enabled && <details className="mt-3 rounded border border-slate-600 p-3">
             <summary className="cursor-pointer text-sm">{user.indiaVoiceDeskphone ? "Edit 9ance dialer" : "Add 9ance dialer"}</summary>
             <AgentDialerForm agent={user} onSave={() => { setMessage("9ance dialer saved for " + user.fullName + "."); void load(); }} />
@@ -84,6 +99,25 @@ export default function StaffUsers() {
         <fieldset><legend className="mb-3 text-sm font-semibold">Allowed access</legend><div className="space-y-3">{Object.entries(managerPermissions).map(([key, label]) => <label key={key} className="flex items-start gap-3 text-sm"><input type="checkbox" checked={permissions.includes(key as AdminPermission)} onChange={event => setPermissions(previous => event.target.checked ? [...previous, key as AdminPermission] : previous.filter(value => value !== key))} className="mt-0.5 h-4 w-4 accent-[#d6b659]" /><span>{label}</span></label>)}</div></fieldset>
         <p className="text-xs leading-5 text-slate-400">Finance permission includes payment approvals and balance operations.</p>
         </>}
+        {setAgentTargets && <fieldset className="space-y-3 border-t border-slate-700 pt-4">
+          <legend className="pr-2 text-sm font-semibold">CRM targets</legend>
+          <label className="block text-sm">Daily unique connected calls<input required type="number" min={1} step={1}
+            value={targets.dailyCalls} onChange={event => setTargets({ ...targets, dailyCalls: event.target.value })} className={fieldClass} /></label>
+          <label className="block text-sm">Joining date<input type="date" required={!!targets.metric} value={targets.joiningDate}
+            onChange={event => setTargets({ ...targets, joiningDate: event.target.value })} className={fieldClass} /></label>
+          <label className="block text-sm">Monthly sales target<select value={targets.metric} className={fieldClass} onChange={event => {
+            const metric = event.target.value as SalesMetric | "";
+            setTargets({ ...targets, metric, monthly: "" });
+          }}>
+            <option value="">Set later</option>
+            <option value="ftd">Qualifying FTDs</option>
+            <option value="usd">Settled deposits (USD)</option>
+          </select></label>
+          {targets.metric && <label className="block text-sm">{targets.metric === "ftd" ? "Full-month FTD target" : "Full-month deposit target (USD)"}
+            <input required type="number" min={targets.metric === "ftd" ? 1 : 0.01} step={targets.metric === "ftd" ? 1 : 0.01}
+              value={targets.monthly} onChange={event => setTargets({ ...targets, monthly: event.target.value })} className={fieldClass} />
+          </label>}
+        </fieldset>}
         <button type="submit" disabled={busy || (owner && !permissions.length)} className="w-full rounded-lg bg-[#d6b659] px-4 py-3 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : editing ? "Save changes" : owner ? "Add manager" : "Add CRM agent"}</button>
         {editing && <button type="button" disabled={busy} onClick={reset} className="w-full text-sm underline">Cancel editing</button>}
       </form>
