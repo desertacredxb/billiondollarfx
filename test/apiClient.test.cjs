@@ -52,3 +52,17 @@ test("axios-backed profile, payment and settings calls use the same scoped sessi
   } });
   assert.equal(header, "Bearer client-test-token");
 });
+
+
+test("CRM requests use the rolling CRM session and other admin sections keep the normal credential", async () => {
+  const previous = global.localStorage;
+  global.localStorage = { getItem: key => key === "crmSession"
+    ? JSON.stringify({ token: "crm-only", expiresAt: 12345 }) : previous.getItem(key) };
+  window.location.pathname = "/crm";
+  try {
+    await authenticatedFetch(backend + "/api/crm/calling-period");
+    assert.equal(captured.at(-1).init.headers.get("Authorization"), "Bearer crm-only");
+    await authenticatedFetch(backend + "/api/staff");
+    assert.equal(captured.at(-1).init.headers.get("Authorization"), "Bearer admin-test-token");
+  } finally { global.localStorage = previous; window.location.pathname = "/dashboard"; }
+});

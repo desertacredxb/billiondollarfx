@@ -55,6 +55,14 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
   const connecting = useRef(false);
   const registerTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
+  useEffect(() => {
+    if (phase !== "answered") return;
+    const activeCall = () => window.dispatchEvent(new Event("crm:answered-call"));
+    activeCall();
+    const timer = window.setInterval(activeCall, 15000);
+    return () => { window.clearInterval(timer); activeCall(); };
+  }, [phase]);
+
   function finish(text: string) {
     attempt.current?.controller.abort();
     attempt.current?.stopTone?.();
