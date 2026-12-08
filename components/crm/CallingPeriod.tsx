@@ -104,7 +104,7 @@ export default function CallingPeriod({ day, team, version }: { day: string; tea
       {allowed && !current && !error && <p role="status">Loading calling report…</p>}
       {allowed && current && <>
         <p className="mt-2 text-sm text-slate-300">{view === "month" ? dateLabel(current.from) + " – " + dateLabel(current.until) + " · Calls through " : ""}{dateLabel(through)} Dubai</p>
-        <p className="mt-1 text-sm text-slate-300">Achieved counts verified unique pickups. Target is 90 per scheduled working day, with one pickup per customer per caller per Dubai day.</p>
+        <p className="mt-1 text-sm text-slate-300">Achieved counts verified unique pickups. The target uses each caller’s quota and HR schedule. Each customer counts once per caller per Dubai day.</p>
         <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm">
           <thead><tr>{["Agent", ...columns.map(([, label]) => label)].map(label =>
             <th className="p-2" scope="col" key={label}>{label}</th>)}</tr></thead>

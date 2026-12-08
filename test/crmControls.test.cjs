@@ -138,6 +138,12 @@ test("calling progress distinguishes a missing report from a reported zero or a 
   assert.equal(partial.calls.value, "5");
   assert.match(partial.calls.detail, /1 of 2 agents/);
   assert.equal(partial.unique.value, "4 / 180");
+  const roster = await cards([{ ...agent, callTarget: 90 },
+    { ...agent, id: "second-caller", callTarget: 60, connected: 5, uniqueConnected: 4 },
+    { ...agent, id: "it-manager", callTarget: null, connected: 2, uniqueConnected: 2 }], { role: "owner" });
+  assert.equal(roster.unique.value, "4 / 150");
+  assert.equal(roster.calls.value, "5");
+  assert.match(roster.calls.detail, /1 of 2 agents/);
 });
 
 test("a calling team leader sees read-only member counts alongside their personal calling progress", async t => {

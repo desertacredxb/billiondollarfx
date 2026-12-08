@@ -7,13 +7,17 @@ import { cardClass, crmApi, crmError, dubaiDate } from "../../lib/crm";
 type TargetRow = {
   id: string;
   name: string;
-  metric: "ftd" | "usd";
+  metric: "ftd" | "usd" | null;
   joiningDate: string | null;
   eligibleDays: number;
   daysInMonth: number;
-  baseTarget: number;
-  target: number;
-  achieved: number;
+  baseTarget: number | null;
+  target: number | null;
+  achieved: number | null;
+  depositCents?: number;
+  qualifyingFtds?: number;
+  depositsIncomplete: boolean;
+  ftdsIncomplete: boolean;
   short: number | null;
   incomplete: boolean;
   extraFtds: number | null;
@@ -97,7 +101,7 @@ export default function SalesTargets({ day, version, owner }: { day: string; ver
     {!!current?.rows.length && <>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead><tr>{["Staff", "Target", "Achieved", "Short", "FTDs above target", "Incentive"].map(column =>
+          <thead><tr>{["Staff", "Target", "Deposits achieved", "FTDs achieved", "Short", "FTDs above target", "Incentive"].map(column =>
             <th key={column} className="px-3 py-2" scope="col">{column}</th>)}</tr></thead>
           <tbody>{current.rows.map(row => <tr key={row.id} className="border-t border-slate-700">
             <th scope="row" className="px-3 py-2 font-medium">{owner ? row.name : "My sales"}
@@ -105,10 +109,11 @@ export default function SalesTargets({ day, version, owner }: { day: string; ver
                 {row.eligibleDays} of {row.daysInMonth} days{row.joiningDate && " · Joined " + formatDate(row.joiningDate)}
               </p>}
             </th>
-            <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.target, row.metric)}
+            <td className="whitespace-nowrap px-3 py-2 tabular-nums">{row.target === null ? "Target pending" : metric(row.target, row.metric)}
               {row.target !== row.baseTarget && <p className="mt-1 text-xs text-slate-300">Full month {metric(row.baseTarget, row.metric)}</p>}
             </td>
-            <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.achieved, row.metric)}{row.incomplete && " confirmed"}</td>
+            <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.depositCents ?? (row.metric === "usd" ? row.achieved : null), "usd")}{row.depositsIncomplete && " confirmed"}</td>
+            <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.qualifyingFtds ?? (row.metric === "ftd" ? row.achieved : null), "ftd")}{row.ftdsIncomplete && " confirmed"}</td>
             <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.short, row.metric)}</td>
             <td className="px-3 py-2 tabular-nums">{row.extraFtds === null || row.incomplete ? "—" : numbers.format(row.extraFtds)}</td>
             <td className="whitespace-nowrap px-3 py-2 font-semibold tabular-nums">
