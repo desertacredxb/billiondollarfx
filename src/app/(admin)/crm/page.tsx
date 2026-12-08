@@ -506,6 +506,7 @@ export default function CrmPage() {
             </div>
             <button type="button" className={secondaryClass} onClick={assign} disabled={assigning || importing}>{assigning ? "Assigning…" : "Distribute available leads"}</button>
           </div>
+          {owner && <Link className="my-3 inline-block text-sm text-sky-300 underline" href="/crm/mondus-import">MT–T3T original records and import</Link>}
           <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void upload(); }}>
             <label className="block min-w-0 text-sm">Lead file
               <input type="file" accept=".xlsx,.csv" className={fieldClass + " mt-1 block max-w-full"} disabled={importing}

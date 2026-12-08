@@ -33,7 +33,7 @@ function csvDelimiter(firstLine: string) {
     stripped.split(candidate).length > stripped.split(best).length ? candidate : best);
 }
 
-function parseCsv(input: string): Row[] {
+export function parseCsv(input: string): Row[] {
   const text = input.replace(/^\uFEFF/, "");
   const delimiter = csvDelimiter(text.split(/\r?\n/, 1)[0]);
   const rows: Row[] = [];
