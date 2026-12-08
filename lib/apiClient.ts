@@ -1,4 +1,5 @@
 import axios from "axios";
+import { readCrmSession } from "./crmSession";
 
 export { AxiosError } from "axios";
 
@@ -12,6 +13,10 @@ function tokenFor(url: string): string | null {
     const allowed = target.origin === window.location.origin || (backend && target.origin === new URL(backend).origin);
     if (!allowed || !target.pathname.startsWith("/api/")) return null;
     const admin = adminPaths.has(window.location.pathname.split("/")[1]);
+    if (admin && target.pathname.startsWith("/api/crm/")) {
+      const session = readCrmSession();
+      if (session) return session.token;
+    }
     return localStorage.getItem(admin ? "adminToken" : "token");
   } catch { return null; }
 }

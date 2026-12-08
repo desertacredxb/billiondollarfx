@@ -1,5 +1,6 @@
 "use client";
 
+import { crmSessionKey } from "../../../lib/crmSession";
 import { adminHome } from "../../../lib/adminAccess";
 import { authenticatedFetch } from "../../../lib/apiClient";
 
@@ -37,6 +38,8 @@ export default function AdminLogin() {
         setSetup(data.requiresPasswordSetup);
         setMessage(data.message);
       } else {
+        if (data.crmSession) localStorage.setItem(crmSessionKey, JSON.stringify(data.crmSession));
+        else localStorage.removeItem(crmSessionKey);
         localStorage.setItem("adminToken", data.token);
         localStorage.setItem("adminUser", JSON.stringify(data.user));
         document.cookie = `adminToken=${data.token}; Path=/; Max-Age=7200; SameSite=Strict;${location.protocol === "https:" ? " Secure;" : ""}`;

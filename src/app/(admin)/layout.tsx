@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
+import { crmSessionKey, readCrmSession, monitorCrmSession } from "../../../lib/crmSession";
 import { AdminSessionContext } from "../../../lib/adminSession";
 import { adminHome, canAccessAdminPath, type AdminSession } from "../../../lib/adminAccess";
 import { Toaster } from "react-hot-toast";
@@ -18,6 +19,7 @@ export default function AdminDashboardLayout({
   const [visibilityPending, setVisibilityPending] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
+  const inCrm = pathname === "/crm";
   useEffect(() => {
     let active = true;
     const token = localStorage.getItem("adminToken");
@@ -25,6 +27,20 @@ export default function AdminDashboardLayout({
       router.replace("/admin-login");
       return;
     }
+    const scoped = inCrm && !!readCrmSession();
+    function signIn() {
+      if (!active) return;
+      active = false;
+      setSession(null);
+      if (localStorage.getItem("adminToken") === token && (inCrm || !readCrmSession())) {
+        localStorage.removeItem("adminToken");
+        localStorage.removeItem(crmSessionKey);
+        localStorage.removeItem("adminUser");
+        document.cookie = "adminToken=; Path=/; Max-Age=0; SameSite=Strict";
+      }
+      router.replace("/admin-login");
+    }
+    const stopMonitoring = scoped ? monitorCrmSession(signIn) : undefined;
     const controller = new AbortController();
     let busy = false;
     let signedIn = false;
@@ -33,11 +49,12 @@ export default function AdminDashboardLayout({
       if (busy || !active || (signedIn && document.hidden)) return;
       busy = true;
       try {
+        const credential = scoped ? readCrmSession()?.token : token;
         const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE}/api/auth/admin/session`, {
-          headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
+          headers: { Authorization: `Bearer ${credential}` }, cache: "no-store", signal: controller.signal,
         });
         if (response.status === 401 || response.status === 403) {
-          if (active) { setSession(null); localStorage.removeItem("adminToken"); router.replace("/admin-login"); }
+          if (!scoped || readCrmSession()?.token === credential) signIn();
           return;
         }
         if (!response.ok) throw new Error("Unable to check contact access");
@@ -58,11 +75,11 @@ export default function AdminDashboardLayout({
     window.addEventListener("focus", verify);
     document.addEventListener("visibilitychange", verify);
     return () => {
-      active = false; controller.abort(); window.clearInterval(timer);
+      active = false; stopMonitoring?.(); controller.abort(); window.clearInterval(timer);
       window.removeEventListener("focus", verify);
       document.removeEventListener("visibilitychange", verify);
     };
-  }, [router]);
+  }, [router, inCrm]);
   useEffect(() => {
     if (session && !canAccessAdminPath(session, pathname)) router.replace(adminHome(session));
   }, [session, pathname, router]);
