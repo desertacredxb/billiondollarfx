@@ -61,3 +61,12 @@ test("lead managers land in CRM and see the shortcuts allowed by their saved per
   assert.deepEqual(links({ role: "owner", permissions: [] }), links(manager));
   assert.equal(adminHome({ ...manager, permissions: ["reports", "crm"] }), "/adminDashboard");
 });
+
+test("CRM IT managers land on the team directory and cannot open owner or finance sections", () => {
+  const session = { role: "manager", permissions: ["crm_staff", "crm_team"] };
+  assert.equal(adminHome(session), "/staff-users");
+  assert.equal(canAccessAdminPath(session, "/crm"), true);
+  for (const path of ["/activity-log", "/users", "/bankapproval", "/payout-requests"]) {
+    assert.equal(canAccessAdminPath(session, path), false);
+  }
+});

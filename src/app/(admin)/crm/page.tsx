@@ -12,6 +12,7 @@ import { useAdminSession } from "../../../../lib/adminSession";
 import DataBankRemarks from "../../../../components/crm/DataBankRemarks";
 import LeadDetails from "../../../../components/crm/LeadDetails";
 import LeadBoard from "../../../../components/crm/LeadBoard";
+import AgentDialerForm from "../../../../components/crm/AgentDialerForm";
 import CallingPeriod from "../../../../components/crm/CallingPeriod";
 import CallPay from "../../../../components/crm/CallPay";
 import LeadDistribution from "../../../../components/crm/LeadDistribution";
@@ -45,22 +46,6 @@ function Metric({ label, value, detail }: { label: string; value: string | numbe
 }
 
 function AgentRow({ agent, target, editable, onSave }: { agent: Agent; target: number; editable: boolean; onSave: () => void }) {
-  const [deskphone, setDeskphone] = useState(agent.indiaVoiceDeskphone || "");
-  const [extension, setExtension] = useState(agent.indiaVoiceExtension || "");
-  const [sipUser, setSipUser] = useState(agent.indiaVoiceSipUser || "");
-  const [agentNumber, setAgentNumber] = useState(agent.indiaVoiceAgentNumber || "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function save() {
-    setBusy(true);
-    setError("");
-    try {
-      const payload = { deskphone: deskphone.trim(), extension: extension.trim(), agentNumber: agentNumber.trim(), sipUser: sipUser.trim() };
-      await api.patch(crmApi + "/team/" + agent.id + "/9ance", payload);
-      onSave();
-    } catch (error) { setError(crmError(error, "Mapping could not be saved.")); }
-    finally { setBusy(false); }
-  }
   const reported = hasCallReport(agent);
   const unique = reported ? agent.uniqueConnected : undefined;
   return <tr className="border-t border-slate-700">
@@ -79,14 +64,7 @@ function AgentRow({ agent, target, editable, onSave }: { agent: Agent; target: n
       <p className="text-xs text-slate-300">{agent.lastActivityAt ? "Last CRM activity " + dubaiTime(agent.lastActivityAt) : "No CRM activity on report date"}</p>
     </td>
     {editable && <td className="min-w-52 px-3 py-3">
-      <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void save(); }}>
-          <label className="text-xs">Provider deskphone<input className={fieldClass} maxLength={17} value={deskphone} onChange={event => setDeskphone(event.target.value)} /></label>
-          <label className="text-xs">Provider extension<input className={fieldClass} maxLength={17} value={extension} onChange={event => setExtension(event.target.value)} /></label>
-          <label className="text-xs">SIP username for CRM headset<input className={fieldClass} maxLength={80} value={sipUser} onChange={event => setSipUser(event.target.value)} /></label>
-          <label className="text-xs">Agent number with country code<input className={fieldClass} type="tel" maxLength={24} value={agentNumber} onChange={event => setAgentNumber(event.target.value)} /></label>
-        <button type="submit" className={secondaryClass} disabled={busy || (deskphone.trim() === (agent.indiaVoiceDeskphone || "") && agentNumber.trim() === (agent.indiaVoiceAgentNumber || "") && sipUser.trim() === (agent.indiaVoiceSipUser || "") && extension.trim() === (agent.indiaVoiceExtension || ""))}>Save</button>
-      </form>
-      {error && <p role="alert" className="mt-1 text-xs text-red-300">{error}</p>}
+      <AgentDialerForm agent={agent} onSave={onSave} />
     </td>}
   </tr>;
 }
@@ -486,7 +464,7 @@ export default function CrmPage() {
         {reportAgents && <section className={cardClass} aria-labelledby="crm-team">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="crm-team" className="text-lg font-semibold">Team calling report</h2>
-            {owner && <Link href="/staff-users" className={secondaryClass}>Manage CRM agents</Link>}
+            {(owner || session?.permissions.includes("crm_staff")) && <Link href="/staff-users" className={secondaryClass}>Manage CRM agents</Link>}
           </div>
           {reportingMembers && <p className="mt-1 text-sm text-slate-300">Team connected calls · {reportingMembers.length
             ? number.format(reportingMembers.reduce((total, agent) => total + agent.connected, 0)) : "Awaiting 9ance"} · {reportingMembers.length} of {reportAgents.length} agents reporting</p>}

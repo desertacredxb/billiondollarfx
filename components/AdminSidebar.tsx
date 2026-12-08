@@ -192,7 +192,7 @@ export default function AdminSidebar({ onClose }: { onClose?: () => void }) {
           <NavLink href="/email-marketing" label="Email Marketing" icon={MessageSquare} pathname={pathname} />
           <NavLink href="/website-analytics" label="Website Analytics" icon={BarChart3} pathname={pathname} />
           <NavLink href="/business-report" label="Business Report" icon={LayoutDashboard} pathname={pathname} />
-          <NavLink href="/staff-users" label="Staff Users" icon={Users} pathname={pathname} />
+          <NavLink href="/staff-users" label={session?.role === "owner" ? "Staff Users" : "CRM Team"} icon={Users} pathname={pathname} />
           <NavLink href="/activity-log" label="Activity History" icon={Briefcase} pathname={pathname} />
         </Section>
         <Section title="Account">
