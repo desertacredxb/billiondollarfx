@@ -89,6 +89,7 @@ export type Overview = {
   pending: number | null;
   agents: Agent[];
   teamReportAgents?: Agent[];
+  teamTargetsOnly?: boolean;
   indiaVoiceConfigured?: boolean;
 };
 
