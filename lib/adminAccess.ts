@@ -17,6 +17,7 @@ export const managerPermissions = {
   crm_view: "CRM View-only · lead lists and team reports",
   crm_staff: "CRM IT Manager · manage agents and 9ance dialers",
   crm_team: "CRM Team Report · call counts and member status",
+  crm_sales_team: "CRM Team Sales · targets, deposits, FTDs and incentives",
   portal_approval: "Approve client portal sign-in",
   trading_approval: "Approve client KYC and trading verification",
 } as const;

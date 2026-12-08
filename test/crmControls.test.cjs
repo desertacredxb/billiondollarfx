@@ -31,6 +31,7 @@ const api = { get() {}, post() {} };
 const crm = load("../lib/crm.ts", { "./apiClient": api });
 const financials = load("../components/ClientFinancials.tsx", { "../lib/apiClient": api });
 const LeadDetails = load("../components/crm/LeadDetails.tsx", { "../../lib/crm": crm, "../../lib/apiClient": api, "./WorkChat": () => null, "../ClientFinancials": financials }).default;
+const SalesTargets = () => null;
 const lead = { id: "lead-1", leadId: "BDFX-test", name: "Fixture", phone: "+12025550101", status: "new", source: "COMEXFOREX" };
 
 test("agent work queue offers email editing and explicit outcomes before advancing", () => {
@@ -86,7 +87,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../components/crm/CallPay": () => null,
     "../../../../components/crm/AgentDialerForm": () => null,
     "../../../../components/crm/CallingPeriod": () => null,
-    "../../../../components/crm/SalesTargets": () => null,
+    "../../../../components/crm/SalesTargets": SalesTargets,
     "../../../../components/crm/LeadDistribution": () => null,
     "../../../../components/crm/BrowserPhone": () => null,
     "../../../../components/crm/CallAssistant": () => null,
@@ -168,6 +169,15 @@ test("a calling team leader sees read-only member counts alongside their persona
       assert.doesNotMatch(markup, /Provider deskphone|Agent dialer/);
     } else assert.equal(table, undefined);
   }
+});
+
+test("the team sales view requires its own grant for CRM agents", () => {
+  for (const permissions of [["crm"], ["crm", "crm_team", "crm_staff"], ["crm", "crm_sales_team"]]) {
+    const page = crmPageHarness({ role: "manager", permissions });
+    const targets = find(page.render(), node => node.type === SalesTargets);
+    assert.equal(targets.props.team, permissions.includes("crm_sales_team"));
+  }
+  assert.equal(find(crmPageHarness().render(), node => node.type === SalesTargets).props.team, true);
 });
 
 test("a selected lead list stays selected when Data bank is opened again", async () => {
