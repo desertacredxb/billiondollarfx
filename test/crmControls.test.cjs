@@ -86,6 +86,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../components/crm/CallPay": () => null,
     "../../../../components/crm/AgentDialerForm": () => null,
     "../../../../components/crm/CallingPeriod": () => null,
+    "../../../../components/crm/SalesTargets": () => null,
     "../../../../components/crm/LeadDistribution": () => null,
     "../../../../components/crm/BrowserPhone": () => null,
     "../../../../components/crm/CallAssistant": () => null,

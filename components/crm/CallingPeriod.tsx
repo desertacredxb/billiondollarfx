@@ -13,11 +13,11 @@ type CallRow = Counts & { id: string; name: string };
 type CallPeriod = { from: string; through: string; until: string; scheduleAvailable: boolean;
   rows: CallRow[]; teamTotals: Counts & { scheduled: number; accounts: number } };
 const dayColumns = [
-  ["dayConnected", "Connected calls"], ["dayUnique", "Unique pickups"], ["dayTarget", "Day target"], ["dayShort", "Short for day"],
+  ["dayTarget", "Target"], ["dayUnique", "Achieved"], ["dayShort", "Short"], ["dayConnected", "Connected calls"],
 ] as const;
 const monthColumns = [
-  ["connected", "Connected calls"], ["unique", "Unique pickups"], ["monthlyTarget", "Monthly target"],
-  ["targetToDate", "Target through date"], ["shortToDate", "Short through date"], ["pending", "Pending this cycle"],
+  ["monthlyTarget", "Target"], ["unique", "Achieved"], ["pending", "Short"],
+  ["targetToDate", "Target through date"], ["shortToDate", "Short through date"], ["connected", "Connected calls"],
 ] as const;
 const number = new Intl.NumberFormat("en-GB");
 const dates = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -32,29 +32,36 @@ function endingMonth(day: string) {
 export default function CallingPeriod({ day, team, version }: { day: string; team: boolean; version: number }) {
   const [open, setOpen] = useState(true);
   const [view, setView] = useState<"day" | "month">("month");
+  const [period, setPeriod] = useState<"calendar" | "payroll">("calendar");
   const today = dubaiDate();
   const pageDay = day > today ? today : day;
   const [selection, setSelection] = useState({ pageDay, date: pageDay });
   const through = selection.pageDay === pageDay ? selection.date : pageDay;
-  const month = endingMonth(through);
+  const calendar = period === "calendar" && through >= "2026-12-01";
+  const month = calendar ? through.slice(0, 7) : endingMonth(through);
+  const latestMonth = calendar ? today.slice(0, 7) : endingMonth(today);
   const columns = view === "day" ? dayColumns : monthColumns;
   const [report, setReport] = useState<CallPeriod | null>(null);
   const [error, setError] = useState("");
   const allowed = through >= "2026-11-21" && through <= today;
   const selectDay = (date: string) => { if (date) setSelection({ pageDay, date }); };
   function selectMonth(value: string) {
-    if (value) selectDay(value === endingMonth(today) ? today : value + "-20");
+    if (!value) return;
+    if (value === latestMonth) return selectDay(today);
+    if (!calendar) return selectDay(value + "-20");
+    const [year, month] = value.split("-").map(Number);
+    selectDay(new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10));
   }
   useEffect(() => {
     if (!open || !allowed) return;
     const controller = new AbortController();
     setError("");
-    api.get<CallPeriod>(crmApi + "/calling-period", { params: { through }, signal: controller.signal })
+    api.get<CallPeriod>(crmApi + "/calling-period", { params: { through, period: calendar ? "calendar" : undefined }, signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted) setReport(data); })
       .catch(err => { if (!controller.signal.aborted) setError(crmError(err, "Could not refresh the calling report.")); });
     return () => controller.abort();
-  }, [allowed, open, through, version]);
-  const current = report?.through === through ? report : null;
+  }, [allowed, calendar, open, through, version]);
+  const current = report?.through === through && (calendar ? report.from.endsWith("-01") : report.from.endsWith("-21")) ? report : null;
   const rows = current?.rows || [];
   const totals = current?.teamTotals;
   return <section id="monthly-calling" className={cardClass} aria-label="Calling target report">
@@ -68,9 +75,23 @@ export default function CallingPeriod({ day, team, version }: { day: string; tea
             className={"rounded px-3 py-2 text-sm " + (view === mode ? "bg-blue-700 text-white" : "border border-slate-500")}
             onClick={() => setView(mode)}>{mode === "day" ? "Day-wise" : "Month-wise"}</button>)}
         </div>
-        {view === "month" && <label className="text-sm">Cycle ending in
-          <input type="month" value={month} min="2026-12" max={endingMonth(today)}
-            className={fieldClass + " ml-2"} onChange={event => selectMonth(event.target.value)} /></label>}
+        {view === "month" && <>
+          <label className="text-sm">Monthly period
+            <select value={calendar ? "calendar" : "payroll"} className={fieldClass}
+              onChange={event => {
+                const value = event.target.value === "calendar" ? "calendar" : "payroll";
+                setPeriod(value);
+                if (value === "calendar" && through < "2026-12-01") selectDay("2026-12-01");
+              }}>
+              <option value="calendar">Calendar month</option>
+              <option value="payroll">Payroll cycle</option>
+            </select>
+          </label>
+          <label className="text-sm">{calendar ? "Month" : "Cycle ending in"}
+            <input type="month" value={month} min="2026-12" max={latestMonth}
+              className={fieldClass} onChange={event => selectMonth(event.target.value)} />
+          </label>
+        </>}
         <label className="text-sm">{view === "day" ? "Day" : "Through date"} · Dubai
           <input type="date" value={through} min="2026-11-21" max={today}
             className={fieldClass + " ml-2"} onChange={event => selectDay(event.target.value)} /></label>
@@ -83,16 +104,14 @@ export default function CallingPeriod({ day, team, version }: { day: string; tea
       {allowed && !current && !error && <p role="status">Loading calling report…</p>}
       {allowed && current && <>
         <p className="mt-2 text-sm text-slate-300">{view === "month" ? dateLabel(current.from) + " – " + dateLabel(current.until) + " · Calls through " : ""}{dateLabel(through)} Dubai</p>
-        <p className="mt-1 text-sm text-slate-300">Target is 90 unique pickups per scheduled working day. Each customer counts once per caller per Dubai day. Late provider records can change the shortfall.</p>
+        <p className="mt-1 text-sm text-slate-300">Achieved counts verified unique pickups. Target is 90 per scheduled working day, with one pickup per customer per caller per Dubai day.</p>
         <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm">
           <thead><tr>{["Agent", ...columns.map(([, label]) => label)].map(label =>
             <th className="p-2" scope="col" key={label}>{label}</th>)}</tr></thead>
           <tbody>{rows.map(row => <tr key={row.id} className="border-t border-slate-700">
             <th className="p-2" scope="row">{row.name}</th>
             {columns.map(([key]) =>
-              <td key={key} className="p-2 tabular-nums">{(key === "dayConnected" || key === "connected") && row[key] === 0
-                ? "No confirmed calls yet" : (key === "dayUnique" || key === "unique") && row[key] === 0
-                  ? "No confirmed pickups yet" : display(row[key])}</td>)}
+              <td key={key} className="p-2 tabular-nums">{display(row[key])}</td>)}
           </tr>)}</tbody>
           {totals && <tfoot><tr className="border-t border-slate-600 font-semibold">
             <th className="p-2" scope="row">Team total</th>

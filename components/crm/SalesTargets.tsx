@@ -1,0 +1,129 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import api from "../../lib/apiClient";
+import { cardClass, crmApi, crmError, dubaiDate } from "../../lib/crm";
+
+type TargetRow = {
+  id: string;
+  name: string;
+  metric: "ftd" | "usd";
+  joiningDate: string | null;
+  eligibleDays: number;
+  daysInMonth: number;
+  baseTarget: number;
+  target: number;
+  achieved: number;
+  short: number | null;
+  incomplete: boolean;
+  extraFtds: number | null;
+  incentiveCents: number | null;
+};
+
+type SalesReport = {
+  configured: boolean;
+  fromMonth?: string;
+  day: string;
+  minDepositCents?: number;
+  rateCents?: number;
+  rows: TargetRow[];
+  unresolved?: string[];
+};
+
+const numbers = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
+const dates = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const months = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+const money = (cents: number) => "USD " + numbers.format(cents / 100);
+const formatDate = (date: string) => dates.format(new Date(date + "T00:00:00Z"));
+
+function metric(value: number | null, kind: TargetRow["metric"]) {
+  if (value === null) return "—";
+  return kind === "usd" ? money(value) : numbers.format(value) + (value === 1 ? " FTD" : " FTDs");
+}
+
+export default function SalesTargets({ day, version, owner }: { day: string; version: number; owner: boolean }) {
+  const today = dubaiDate();
+  const through = day > today ? today : day;
+  const [report, setReport] = useState<SalesReport | null>(null);
+  const [error, setError] = useState<{ day: string; message: string } | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let fetching = false;
+    async function refresh() {
+      if (fetching || controller.signal.aborted) return;
+      fetching = true;
+      try {
+        const { data } = await api.get<SalesReport>(crmApi + "/sales-targets", {
+          params: { day: through }, signal: controller.signal,
+        });
+        if (!controller.signal.aborted) {
+          setReport(data);
+          setError(null);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) setError({ day: through, message: crmError(err, "Could not refresh the sales targets.") });
+      } finally {
+        fetching = false;
+      }
+    }
+
+    void refresh();
+    const interval = through === today ? window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 60_000) : null;
+    return () => {
+      controller.abort();
+      if (interval !== null) window.clearInterval(interval);
+    };
+  }, [through, today, version]);
+
+  const current = report?.day === through ? report : null;
+  const currentError = error?.day === through ? error.message : null;
+  if (current && !current.configured && !owner && !currentError) return null;
+
+  return <section id="sales-targets" className={cardClass} aria-labelledby="sales-target-heading">
+    <h2 id="sales-target-heading" className="text-lg font-semibold">{owner ? "Team sales targets and FTD incentives" : "My sales target and FTD incentive"}</h2>
+    <p className="mt-1 text-sm text-slate-300">
+      {months.format(new Date(through.slice(0, 7) + "-01T00:00:00Z"))} · Achieved through {formatDate(through)} Dubai
+    </p>
+    {currentError && <p role="alert" className="mt-2 text-sm text-amber-200">{currentError}{current && " Showing the last confirmed report."}</p>}
+    {!current && !currentError && <p role="status" className="mt-2 text-sm text-slate-300">Loading sales targets…</p>}
+    {current && !current.rows.length && <p className="mt-2 text-sm text-slate-300">
+      {current.fromMonth && through.slice(0, 7) < current.fromMonth
+        ? "Sales targets start on " + formatDate(current.fromMonth + "-01") + "."
+        : owner ? "Sales targets are pending for this month." : "Your sales target is pending."}
+    </p>}
+    {!!current?.rows.length && <>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead><tr>{["Staff", "Target", "Achieved", "Short", "FTDs above target", "Incentive"].map(column =>
+            <th key={column} className="px-3 py-2" scope="col">{column}</th>)}</tr></thead>
+          <tbody>{current.rows.map(row => <tr key={row.id} className="border-t border-slate-700">
+            <th scope="row" className="px-3 py-2 font-medium">{owner ? row.name : "My sales"}
+              {row.eligibleDays < row.daysInMonth && <p className="mt-1 text-xs text-slate-300">
+                {row.eligibleDays} of {row.daysInMonth} days{row.joiningDate && " · Joined " + formatDate(row.joiningDate)}
+              </p>}
+            </th>
+            <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.target, row.metric)}
+              {row.target !== row.baseTarget && <p className="mt-1 text-xs text-slate-300">Full month {metric(row.baseTarget, row.metric)}</p>}
+            </td>
+            <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.achieved, row.metric)}{row.incomplete && " confirmed"}</td>
+            <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.short, row.metric)}</td>
+            <td className="px-3 py-2 tabular-nums">{row.extraFtds === null || row.incomplete ? "—" : numbers.format(row.extraFtds)}</td>
+            <td className="whitespace-nowrap px-3 py-2 font-semibold tabular-nums">
+              {row.incentiveCents !== null ? money(row.incentiveCents) : row.extraFtds === null ? "FTD target pending" : "Pending verification"}
+            </td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      {current.rateCents !== undefined && current.minDepositCents !== undefined &&
+        <p className="mt-3 text-sm text-slate-300">
+          {money(current.rateCents)} per qualifying FTD above the adjusted target. Each client's first settled portal deposit counts once at or above {money(current.minDepositCents)}.
+        </p>}
+    </>}
+    {!!current?.unresolved?.length && owner && <p role="status" className="mt-2 text-sm text-amber-200">
+      CRM account match pending for {current.unresolved.join(", ")}.
+    </p>}
+  </section>;
+}
