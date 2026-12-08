@@ -21,6 +21,8 @@ type TargetRow = {
   short: number | null;
   incomplete: boolean;
   extraFtds: number | null;
+  extraDepositCents?: number | null;
+  depositIncentiveBps?: number | null;
   incentiveCents: number | null;
 };
 
@@ -85,9 +87,16 @@ export default function SalesTargets({ day, version, team }: { day: string; vers
   const current = report?.day === through ? report : null;
   const currentError = error?.day === through ? error.message : null;
   if (current && !current.configured && !team && !currentError) return null;
+  const teamTotals = team ? (["ftd", "usd"] as const).flatMap(kind => {
+    const rows = current?.rows.filter(row => row.metric === kind) ?? [];
+    if (!rows.length) return [];
+    const sum = (field: "target" | "achieved" | "short") => rows.some(row => row[field] === null)
+      ? null : rows.reduce((total, row) => total + (row[field] ?? 0), 0);
+    return [{ kind, target: sum("target"), achieved: sum("achieved"), short: sum("short") }];
+  }) : [];
 
   return <section id="sales-targets" className={cardClass} aria-labelledby="sales-target-heading">
-    <h2 id="sales-target-heading" className="text-lg font-semibold">{team ? "Team sales targets and FTD incentives" : "My sales target and FTD incentive"}</h2>
+    <h2 id="sales-target-heading" className="text-lg font-semibold">{team ? "Team sales targets and incentives" : "My sales target and incentive"}</h2>
     <p className="mt-1 text-sm text-slate-300">
       {months.format(new Date(through.slice(0, 7) + "-01T00:00:00Z"))} · Achieved through {formatDate(through)} Dubai
     </p>
@@ -99,9 +108,15 @@ export default function SalesTargets({ day, version, team }: { day: string; vers
         : team ? "Sales targets are pending for this month." : "Your sales target is pending."}
     </p>}
     {!!current?.rows.length && <>
+      {!!teamTotals.length && <div aria-label="Team sales totals" className="mt-3 grid gap-2 sm:grid-cols-2">
+        {teamTotals.map(total => <div className="rounded border border-slate-700 p-3 text-sm" key={total.kind}>
+          <h3 className="font-semibold">{total.kind === "usd" ? "Team deposit goals" : "Team FTD goals"}</h3>
+          <p className="mt-1 text-slate-300">{metric(total.target, total.kind)} target · {metric(total.achieved, total.kind)} achieved · {metric(total.short, total.kind)} short</p>
+        </div>)}
+      </div>}
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead><tr>{["Staff", "Target", "Deposits achieved", "FTDs achieved", "Short", "FTDs above target", "Incentive"].map(column =>
+          <thead><tr>{["Staff", "Target", "Deposits achieved", "FTDs achieved", "Short", "Above target", "Incentive"].map(column =>
             <th key={column} className="px-3 py-2" scope="col">{column}</th>)}</tr></thead>
           <tbody>{current.rows.map(row => <tr key={row.id} className="border-t border-slate-700">
             <th scope="row" className="px-3 py-2 font-medium">{team ? row.name : "My sales"}
@@ -115,9 +130,14 @@ export default function SalesTargets({ day, version, team }: { day: string; vers
             <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.depositCents ?? (row.metric === "usd" ? row.achieved : null), "usd")}{row.depositsIncomplete && " confirmed"}</td>
             <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.qualifyingFtds ?? (row.metric === "ftd" ? row.achieved : null), "ftd")}{row.ftdsIncomplete && " confirmed"}</td>
             <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.short, row.metric)}</td>
-            <td className="px-3 py-2 tabular-nums">{row.extraFtds === null || row.incomplete ? "—" : numbers.format(row.extraFtds)}</td>
+            <td className="whitespace-nowrap px-3 py-2 tabular-nums">{metric(row.incomplete ? null :
+              row.metric === "usd" ? row.extraDepositCents ?? null : row.extraFtds, row.metric)}</td>
             <td className="whitespace-nowrap px-3 py-2 font-semibold tabular-nums">
-              {row.incentiveCents !== null ? money(row.incentiveCents) : row.extraFtds === null ? "FTD target pending" : "Pending verification"}
+              {row.incentiveCents !== null ? money(row.incentiveCents) : row.metric === null ? "Target pending" :
+                row.metric === "usd" && !row.depositIncentiveBps ? "Incentive rate pending" : "Pending verification"}
+              {!!row.depositIncentiveBps && <p className="mt-1 text-xs font-normal text-slate-300">
+                {numbers.format(row.depositIncentiveBps / 100)}% of deposits above target
+              </p>}
             </td>
           </tr>)}</tbody>
         </table>

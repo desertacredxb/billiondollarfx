@@ -169,6 +169,15 @@ test("a calling team leader sees read-only member counts alongside their persona
       assert.doesNotMatch(markup, /Provider deskphone|Agent dialer/);
     } else assert.equal(table, undefined);
   }
+  const page = crmPageHarness({ role: "manager", permissions: ["crm", "crm_team", "crm_sales_team"] }, {
+    ...response, teamTargetsOnly: true, agents: [{ ...leader, callTarget: null }],
+    teamReportAgents: [{ ...member, callTarget: 90 }, { ...leader, callTarget: null }],
+  });
+  page.render(); await page.loadOverview();
+  const teamProgress = page.render();
+  assert.ok(find(teamProgress, node => node.type === "h2" && node.props.children === "Team calling progress"));
+  assert.equal(find(teamProgress, node => node.props.label === "Unique connected customers").props.value, "5 / 90");
+  assert.equal(find(teamProgress, node => node.props.label === "Connected calls").props.value, "8");
 });
 
 test("the team sales view requires its own grant for CRM agents", () => {

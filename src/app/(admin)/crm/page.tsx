@@ -342,19 +342,21 @@ export default function CrmPage() {
   const callingAgents = agents.filter(agent => agent.callTarget !== null);
   const reportAgents = team ? callingAgents : callerWithTeamReport ? overview?.teamReportAgents?.filter(agent => agent.callTarget !== null) : undefined;
   const reportingMembers = callerWithTeamReport ? reportAgents?.filter(hasCallReport) : undefined;
+  const teamProgress = team || overview?.teamTargetsOnly;
+  const progressAgents = overview?.teamTargetsOnly ? reportAgents ?? [] : callingAgents;
   const target = overview?.target || 90;
-  const uniqueConnected = callingAgents.reduce((sum, agent) => sum + (agent.uniqueConnected || 0), 0);
-  const reportedAgents = callingAgents.filter(hasCallReport);
+  const uniqueConnected = progressAgents.reduce((sum, agent) => sum + (agent.uniqueConnected || 0), 0);
+  const reportedAgents = progressAgents.filter(hasCallReport);
   const connected = reportedAgents.reduce((sum, agent) => sum + agent.connected, 0);
   const hasUnique = reportedAgents.some(agent => typeof agent.uniqueConnected === "number");
-  const dailyTarget = number.format(team || agents.length ? callingAgents.reduce((sum, agent) => sum + (agent.callTarget ?? target), 0) : target);
-  const waiting = !team && agents[0]?.dialerMapped === false && overview?.indiaVoiceConfigured &&
+  const dailyTarget = number.format(teamProgress || agents.length ? progressAgents.reduce((sum, agent) => sum + (agent.callTarget ?? target), 0) : target);
+  const waiting = !teamProgress && agents[0]?.dialerMapped === false && overview?.indiaVoiceConfigured &&
     (!agents[0].indiaVoiceDeskphone || !agents[0].indiaVoiceAgentNumber) ? "Line setup pending" : "Awaiting 9ance";
   const reportDetail = reportedAgents.length
-    ? (team ? "Call records received for " + reportedAgents.length + " of " + callingAgents.length + " agents." : "Confirmed pickups received so far.")
+    ? (teamProgress ? "Call records received for " + reportedAgents.length + " of " + progressAgents.length + " agents." : "Confirmed pickups received so far.")
     : "No dialer records received for this date.";
-  const ready = agents.reduce((sum, agent) => sum + agent.ready, 0);
-  const logged = agents.reduce((sum, agent) => sum + agent.logged, 0);
+  const ready = (overview?.teamTargetsOnly ? progressAgents : agents).reduce((sum, agent) => sum + agent.ready, 0);
+  const logged = (overview?.teamTargetsOnly ? progressAgents : agents).reduce((sum, agent) => sum + agent.logged, 0);
   const recordAgents = managerBank ? overview?.dataBankAgents || [] : agents;
   const agentNames = new Map(recordAgents.map(agent => [agent.id, agent.name]));
   const stock = teamRecords ? overview?.dataBank : overview?.myDataBank;
@@ -453,7 +455,7 @@ export default function CrmPage() {
       {session && (owner || session.permissions.includes("crm")) &&
         <SalesTargets key={session.email} day={day} version={version} team={owner || session.permissions.includes("crm_sales_team")} />}
       {overview && overview.day === day && <>
-        {callerWithTeamReport && <h2 className="text-lg font-semibold">My calling progress</h2>}
+        {callerWithTeamReport && <h2 className="text-lg font-semibold">{teamProgress ? "Team calling progress" : "My calling progress"}</h2>}
         <section aria-label="Calling progress" className={"grid gap-3 sm:grid-cols-2 " + "xl:grid-cols-4"}>
           <Metric label="Unique connected customers" value={hasUnique ? number.format(uniqueConnected) + " / " + dailyTarget : waiting} detail={hasUnique ? "Each customer counts once per agent per day." : "Daily target " + dailyTarget} />
           <Metric label="Ready leads and callbacks" value={number.format(ready)} />
@@ -462,7 +464,7 @@ export default function CrmPage() {
         </section>
         {day === dubaiDate() && countsCheckedAt && <p className="text-xs text-slate-400">{countsDelayed ? "CRM refresh delayed. Last successful refresh " : "CRM refreshed "}{new Date(countsCheckedAt).toLocaleTimeString("en-GB", { timeZone: "Asia/Dubai" })} Dubai · Refreshes every 15 seconds</p>}
         <p className="flex flex-wrap items-center gap-2 text-sm text-slate-300"><Phone size={16} className="text-[#d6b659]" />
-          {team ? "Staff calling uses 9ance." : sipUser ? "Call your assigned leads with the CRM headset." :
+          {teamProgress ? "Staff calling uses 9ance." : sipUser ? "Call your assigned leads with the CRM headset." :
             !overview.indiaVoiceConfigured ? "9ance service unavailable." : hasLine ? "9ance headset setup pending." : "9ance line pending."}
         </p>
         {reportAgents && <section className={cardClass} aria-labelledby="crm-team">
