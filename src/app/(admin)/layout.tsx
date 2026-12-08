@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { crmSessionKey, readCrmSession, monitorCrmSession } from "../../../lib/crmSession";
+import { clearAdminSession, monitorAdminActivity, readAdminCredential, workspaceCredential } from "../../../lib/crmSession";
 import { AdminSessionContext } from "../../../lib/adminSession";
 import { adminHome, canAccessAdminPath, type AdminSession } from "../../../lib/adminAccess";
 import { Toaster } from "react-hot-toast";
@@ -19,28 +19,27 @@ export default function AdminDashboardLayout({
   const [visibilityPending, setVisibilityPending] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
-  const inCrm = pathname === "/crm";
+  const checkSession = useRef<(() => void) | null>(null);
   useEffect(() => {
     let active = true;
-    const token = localStorage.getItem("adminToken");
-    if (!token || token === "admin-token") {
+    const login = readAdminCredential()?.login;
+    if (!login) {
       router.replace("/admin-login");
       return;
     }
-    const scoped = inCrm && !!readCrmSession();
     function signIn() {
       if (!active) return;
       active = false;
       setSession(null);
-      if (localStorage.getItem("adminToken") === token && (inCrm || !readCrmSession())) {
-        localStorage.removeItem("adminToken");
-        localStorage.removeItem(crmSessionKey);
-        localStorage.removeItem("adminUser");
-        document.cookie = "adminToken=; Path=/; Max-Age=0; SameSite=Strict";
+      const stored = readAdminCredential();
+      if (stored && stored.login !== login) {
+        window.location.reload();
+        return;
       }
+      clearAdminSession();
       router.replace("/admin-login");
     }
-    const stopMonitoring = scoped ? monitorCrmSession(signIn) : undefined;
+    const monitor = monitorAdminActivity(signIn, () => window.location.reload());
     const controller = new AbortController();
     let busy = false;
     let signedIn = false;
@@ -48,13 +47,17 @@ export default function AdminDashboardLayout({
     async function verify() {
       if (busy || !active || (signedIn && document.hidden)) return;
       busy = true;
+      let credentialChanged = false;
       try {
-        const credential = scoped ? readCrmSession()?.token : token;
+        const credential = workspaceCredential(window.location.pathname)?.token;
+        if (!credential) return signIn();
         const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE}/api/auth/admin/session`, {
           headers: { Authorization: `Bearer ${credential}` }, cache: "no-store", signal: controller.signal,
         });
+        credentialChanged = workspaceCredential(window.location.pathname)?.token !== credential;
+        if (credentialChanged) return;
         if (response.status === 401 || response.status === 403) {
-          if (!scoped || readCrmSession()?.token === credential) signIn();
+          signIn();
           return;
         }
         if (!response.ok) throw new Error("Unable to check contact access");
@@ -69,17 +72,25 @@ export default function AdminDashboardLayout({
           setVisibilityPending(true);
           if (!signedIn && timer === undefined) timer = window.setTimeout(() => { timer = undefined; void verify(); }, 5000);
         }
-      } finally { busy = false; }
+      } finally {
+        busy = false;
+        if (credentialChanged && active) void verify();
+      }
     }
+    checkSession.current = () => {
+      monitor.checkExpiry();
+      void verify();
+    };
     void verify();
     window.addEventListener("focus", verify);
     document.addEventListener("visibilitychange", verify);
     return () => {
-      active = false; stopMonitoring?.(); controller.abort(); window.clearInterval(timer);
+      active = false; checkSession.current = null; monitor.stop(); controller.abort(); window.clearInterval(timer);
       window.removeEventListener("focus", verify);
       document.removeEventListener("visibilitychange", verify);
     };
-  }, [router, inCrm]);
+  }, [router]);
+  useEffect(() => { checkSession.current?.(); }, [pathname]);
   useEffect(() => {
     if (session && !canAccessAdminPath(session, pathname)) router.replace(adminHome(session));
   }, [session, pathname, router]);
