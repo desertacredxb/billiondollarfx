@@ -1,5 +1,36 @@
 export const crmSessionKey = "crmSession";
 export type CrmSession = { token: string; expiresAt: number };
+type AdminCredential = CrmSession & { login: string };
+
+function adminCredential(token: string | null): AdminCredential | null {
+  if (!token) return null;
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { sub, version, iat, exp } = JSON.parse(atob(payload));
+    if (typeof sub !== "string" || ![version, iat, exp].every(Number.isSafeInteger)) return null;
+    return { token, expiresAt: exp, login: JSON.stringify([sub, version, iat]) };
+  } catch { return null; }
+}
+
+export function readAdminCredential() {
+  return adminCredential(localStorage.getItem("adminToken"));
+}
+
+export function saveAdminToken(token: string) {
+  const credential = adminCredential(token);
+  if (!credential) throw new Error("Invalid administrator sign-in response.");
+  localStorage.setItem("adminToken", token);
+  const seconds = Math.max(0, credential.expiresAt - Math.floor(Date.now() / 1000));
+  document.cookie = `adminToken=${token}; Path=/; Max-Age=${seconds}; SameSite=Strict;${window.location.protocol === "https:" ? " Secure;" : ""}`;
+}
+
+export function clearAdminSession() {
+  localStorage.removeItem(crmSessionKey);
+  localStorage.removeItem("adminToken");
+  localStorage.removeItem("adminUser");
+  localStorage.removeItem("admin");
+  document.cookie = "adminToken=; Path=/; Max-Age=0; SameSite=Strict";
+}
 
 export function readCrmSession(): CrmSession | null {
   try {
@@ -8,10 +39,17 @@ export function readCrmSession(): CrmSession | null {
   } catch { return null; }
 }
 
-// Only verified user input and an answered headset call call this renewal endpoint.
-// Session checks, polling, reloads and focusing another tab never renew it.
-export function monitorCrmSession(expired: () => void) {
-  const login = localStorage.getItem("adminToken");
+export function isCrmWorkspace(pathname: string) {
+  return pathname === "/crm" || pathname.startsWith("/crm/");
+}
+
+export function workspaceCredential(pathname: string): CrmSession | null {
+  return (isCrmWorkspace(pathname) ? readCrmSession() : null) ?? readAdminCredential();
+}
+
+// Renewal starts with actual workspace input or an answered headset call.
+export function monitorAdminActivity(expired: () => void, changedLogin: () => void) {
+  const login = readAdminCredential()?.login;
   let expiryTimer: number, renewalTimer: number, lastSent = 0, lastInput = 0, sentInput = 0;
   let stopped = false, inFlight = false;
   const controller = new AbortController();
@@ -19,9 +57,16 @@ export function monitorCrmSession(expired: () => void) {
   function checkExpiry() {
     window.clearTimeout(expiryTimer);
     if (stopped) return;
-    const session = readCrmSession();
+    const currentLogin = readAdminCredential()?.login;
+    if (currentLogin && currentLogin !== login) {
+      stopped = true;
+      changedLogin();
+      return;
+    }
+    const session = workspaceCredential(window.location.pathname);
     const remaining = (session?.expiresAt || 0) * 1000 - Date.now();
-    if (!session || remaining <= 0 || localStorage.getItem("adminToken") !== login) {
+    if (!currentLogin || remaining <= 0) {
+      stopped = true;
       expired();
       return;
     }
@@ -30,26 +75,41 @@ export function monitorCrmSession(expired: () => void) {
 
   async function renew() {
     if (stopped || inFlight || lastInput <= sentInput) return;
-    const current = readCrmSession();
-    if (!current || localStorage.getItem("adminToken") !== login || current.expiresAt * 1000 <= Date.now()) return checkExpiry();
+    const admin = readAdminCredential();
+    if (!admin || admin.login !== login) return checkExpiry();
+    const now = Date.now();
+    const useAdmin = admin.expiresAt * 1000 > now;
+    const current = useAdmin ? admin : workspaceCredential(window.location.pathname);
+    if (!current || current.expiresAt * 1000 <= now) return checkExpiry();
+    const path = useAdmin ? "/api/auth/admin/session/activity" : "/api/crm/session/activity";
     inFlight = true;
-    lastSent = Date.now();
+    lastSent = now;
     const activity = lastInput;
     try {
-      const response = await fetch(process.env.NEXT_PUBLIC_API_BASE + "/api/crm/session/activity", {
+      const response = await fetch(process.env.NEXT_PUBLIC_API_BASE + path, {
         method: "POST", headers: { Authorization: "Bearer " + current.token, "Content-Type": "application/json" },
         body: JSON.stringify({ idleSeconds: Math.floor((Date.now() - activity) / 1000) }),
         cache: "no-store", signal: controller.signal,
       });
       if (response.status === 401 || response.status === 403) {
-        if (!stopped && readCrmSession()?.token === current.token) expired();
+        const latest = useAdmin ? readAdminCredential() : readCrmSession();
+        if (!stopped && latest?.token === current.token && readAdminCredential()?.login === login) {
+          stopped = true;
+          expired();
+        }
         return;
       }
       if (!response.ok) return;
-      const result: CrmSession = await response.json();
-      const stored = readCrmSession();
-      if (stopped || !stored || localStorage.getItem("adminToken") !== login) return;
-      if (result.expiresAt > stored.expiresAt) localStorage.setItem(crmSessionKey, JSON.stringify(result));
+      const result: CrmSession & { crmSession?: CrmSession } = await response.json();
+      const storedAdmin = readAdminCredential();
+      if (stopped || !storedAdmin || storedAdmin.login !== login) return;
+      if (useAdmin) {
+        const next = adminCredential(result.token);
+        if (!next || next.login !== login) return;
+        if (next.expiresAt > storedAdmin.expiresAt) saveAdminToken(next.token);
+      }
+      const crm = useAdmin ? result.crmSession : result;
+      if (crm && crm.expiresAt > (readCrmSession()?.expiresAt ?? 0)) localStorage.setItem(crmSessionKey, JSON.stringify(crm));
       sentInput = activity;
       checkExpiry();
     } catch { /* Retry recent activity while the current session is still valid. */ }
@@ -64,6 +124,8 @@ export function monitorCrmSession(expired: () => void) {
   }
   function activity(event: Event) {
     if (event.type !== "crm:answered-call" && (!event.isTrusted || document.hidden)) return;
+    checkExpiry();
+    if (stopped) return;
     lastInput = Date.now();
     if (!inFlight) scheduleRenewal();
   }
@@ -76,14 +138,17 @@ export function monitorCrmSession(expired: () => void) {
   window.addEventListener("focus", checkExpiry);
   document.addEventListener("visibilitychange", checkExpiry);
   checkExpiry();
-  return () => {
-    stopped = true;
-    controller.abort();
-    window.clearTimeout(expiryTimer);
-    window.clearTimeout(renewalTimer);
-    for (const name of events) window.removeEventListener(name, activity, true);
-    window.removeEventListener("storage", storage);
-    window.removeEventListener("focus", checkExpiry);
-    document.removeEventListener("visibilitychange", checkExpiry);
+  return {
+    checkExpiry,
+    stop() {
+      stopped = true;
+      controller.abort();
+      window.clearTimeout(expiryTimer);
+      window.clearTimeout(renewalTimer);
+      for (const name of events) window.removeEventListener(name, activity, true);
+      window.removeEventListener("storage", storage);
+      window.removeEventListener("focus", checkExpiry);
+      document.removeEventListener("visibilitychange", checkExpiry);
+    },
   };
 }

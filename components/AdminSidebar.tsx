@@ -1,6 +1,6 @@
 "use client";
 
-import { crmSessionKey } from "../lib/crmSession";
+import { clearAdminSession } from "../lib/crmSession";
 import { useAdminSession } from "../lib/adminSession";
 import { ibMenu, ibSectionFor, useCrmHash } from "../lib/crmIbMenu";
 import { canAccessAdminPath, crmDataLinks } from "../lib/adminAccess";
@@ -72,11 +72,7 @@ export default function AdminSidebar({ onClose }: { onClose?: () => void }) {
         }
       }
     }
-    localStorage.removeItem(crmSessionKey);
-    localStorage.removeItem("adminToken");
-    localStorage.removeItem("admin");
-    localStorage.removeItem("adminUser");
-    document.cookie = "adminToken=; Path=/; Max-Age=0; SameSite=Strict";
+    clearAdminSession();
     router.push("/admin-login");
   };
 

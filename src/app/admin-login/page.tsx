@@ -1,6 +1,6 @@
 "use client";
 
-import { crmSessionKey } from "../../../lib/crmSession";
+import { crmSessionKey, saveAdminToken } from "../../../lib/crmSession";
 import { adminHome } from "../../../lib/adminAccess";
 import { authenticatedFetch } from "../../../lib/apiClient";
 
@@ -40,9 +40,8 @@ export default function AdminLogin() {
       } else {
         if (data.crmSession) localStorage.setItem(crmSessionKey, JSON.stringify(data.crmSession));
         else localStorage.removeItem(crmSessionKey);
-        localStorage.setItem("adminToken", data.token);
+        saveAdminToken(data.token);
         localStorage.setItem("adminUser", JSON.stringify(data.user));
-        document.cookie = `adminToken=${data.token}; Path=/; Max-Age=7200; SameSite=Strict;${location.protocol === "https:" ? " Secure;" : ""}`;
         router.replace(adminHome(data.user));
       }
     } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to sign in."); }
