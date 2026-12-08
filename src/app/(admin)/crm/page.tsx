@@ -14,6 +14,7 @@ import LeadDetails from "../../../../components/crm/LeadDetails";
 import LeadBoard from "../../../../components/crm/LeadBoard";
 import AgentDialerForm from "../../../../components/crm/AgentDialerForm";
 import CallingPeriod from "../../../../components/crm/CallingPeriod";
+import SalesTargets from "../../../../components/crm/SalesTargets";
 import CallPay from "../../../../components/crm/CallPay";
 import LeadDistribution from "../../../../components/crm/LeadDistribution";
 import BrowserPhone, { type PhoneControls } from "../../../../components/crm/BrowserPhone";
@@ -448,6 +449,8 @@ export default function CrmPage() {
           section={ibSection} day={day} agent={owner ? ibAgent : ""} search={ibSection === "ib-clients" ? ibSearch : ""} owner={owner} team={team} version={version} />
       </> : <>
       {session && <CallingPeriod key={session.email} day={day} version={version} team={team || callerWithTeamReport} />}
+      {session && (owner || session.permissions.includes("crm")) &&
+        <SalesTargets key={session.email} day={day} version={version} owner={owner} />}
       {overview && overview.day === day && <>
         {callerWithTeamReport && <h2 className="text-lg font-semibold">My calling progress</h2>}
         <section aria-label="Calling progress" className={"grid gap-3 sm:grid-cols-2 " + "xl:grid-cols-4"}>
