@@ -451,7 +451,7 @@ export default function CrmPage() {
       </> : <>
       {session && <CallingPeriod key={session.email} day={day} version={version} team={team || callerWithTeamReport} />}
       {session && (owner || session.permissions.includes("crm")) &&
-        <SalesTargets key={session.email} day={day} version={version} owner={owner} />}
+        <SalesTargets key={session.email} day={day} version={version} team={owner || session.permissions.includes("crm_sales_team")} />}
       {overview && overview.day === day && <>
         {callerWithTeamReport && <h2 className="text-lg font-semibold">My calling progress</h2>}
         <section aria-label="Calling progress" className={"grid gap-3 sm:grid-cols-2 " + "xl:grid-cols-4"}>

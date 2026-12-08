@@ -45,7 +45,7 @@ function metric(value: number | null, kind: TargetRow["metric"]) {
   return kind === "usd" ? money(value) : numbers.format(value) + (value === 1 ? " FTD" : " FTDs");
 }
 
-export default function SalesTargets({ day, version, owner }: { day: string; version: number; owner: boolean }) {
+export default function SalesTargets({ day, version, team }: { day: string; version: number; team: boolean }) {
   const today = dubaiDate();
   const through = day > today ? today : day;
   const [report, setReport] = useState<SalesReport | null>(null);
@@ -84,10 +84,10 @@ export default function SalesTargets({ day, version, owner }: { day: string; ver
 
   const current = report?.day === through ? report : null;
   const currentError = error?.day === through ? error.message : null;
-  if (current && !current.configured && !owner && !currentError) return null;
+  if (current && !current.configured && !team && !currentError) return null;
 
   return <section id="sales-targets" className={cardClass} aria-labelledby="sales-target-heading">
-    <h2 id="sales-target-heading" className="text-lg font-semibold">{owner ? "Team sales targets and FTD incentives" : "My sales target and FTD incentive"}</h2>
+    <h2 id="sales-target-heading" className="text-lg font-semibold">{team ? "Team sales targets and FTD incentives" : "My sales target and FTD incentive"}</h2>
     <p className="mt-1 text-sm text-slate-300">
       {months.format(new Date(through.slice(0, 7) + "-01T00:00:00Z"))} · Achieved through {formatDate(through)} Dubai
     </p>
@@ -96,7 +96,7 @@ export default function SalesTargets({ day, version, owner }: { day: string; ver
     {current && !current.rows.length && <p className="mt-2 text-sm text-slate-300">
       {current.fromMonth && through.slice(0, 7) < current.fromMonth
         ? "Sales targets start on " + formatDate(current.fromMonth + "-01") + "."
-        : owner ? "Sales targets are pending for this month." : "Your sales target is pending."}
+        : team ? "Sales targets are pending for this month." : "Your sales target is pending."}
     </p>}
     {!!current?.rows.length && <>
       <div className="mt-3 overflow-x-auto">
@@ -104,7 +104,7 @@ export default function SalesTargets({ day, version, owner }: { day: string; ver
           <thead><tr>{["Staff", "Target", "Deposits achieved", "FTDs achieved", "Short", "FTDs above target", "Incentive"].map(column =>
             <th key={column} className="px-3 py-2" scope="col">{column}</th>)}</tr></thead>
           <tbody>{current.rows.map(row => <tr key={row.id} className="border-t border-slate-700">
-            <th scope="row" className="px-3 py-2 font-medium">{owner ? row.name : "My sales"}
+            <th scope="row" className="px-3 py-2 font-medium">{team ? row.name : "My sales"}
               {row.eligibleDays < row.daysInMonth && <p className="mt-1 text-xs text-slate-300">
                 {row.eligibleDays} of {row.daysInMonth} days{row.joiningDate && " · Joined " + formatDate(row.joiningDate)}
               </p>}
@@ -127,7 +127,7 @@ export default function SalesTargets({ day, version, owner }: { day: string; ver
           {money(current.rateCents)} per qualifying FTD above the adjusted target. Each client's first settled portal deposit counts once at or above {money(current.minDepositCents)}.
         </p>}
     </>}
-    {!!current?.unresolved?.length && owner && <p role="status" className="mt-2 text-sm text-amber-200">
+    {!!current?.unresolved?.length && team && <p role="status" className="mt-2 text-sm text-amber-200">
       CRM account match pending for {current.unresolved.join(", ")}.
     </p>}
   </section>;
