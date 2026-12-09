@@ -7,6 +7,8 @@ import { buttonClass, cardClass, crmApi, crmError, fieldClass } from "../../lib/
 type Source = { _id: string; count: number };
 
 type AgentOption = { id: string; name: string };
+type Limits = { perAgent: number; total: number };
+const fallbackLimits: Limits = { perAgent: 1000, total: 1000 };
 export default function LeadDistribution({ version, onSave }: { version: number; onSave: () => void }) {
   const [eligible, setEligible] = useState<AgentOption[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
@@ -17,22 +19,33 @@ export default function LeadDistribution({ version, onSave }: { version: number;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [limits, setLimits] = useState(fallbackLimits);
   const submission = useRef<{ payload: string; key: string } | null>(null);
   const submitting = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
     setLoaded(false);
-    api.get<{ sources: Source[]; agents: AgentOption[] }>(crmApi + "/distributions/options", { signal: controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) { setSources(data.sources); setEligible(data.agents); setError(""); setLoaded(true); } })
+    api.get<{ sources: Source[]; agents: AgentOption[]; limits?: Limits }>(crmApi + "/distributions/options", { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setSources(data.sources);
+        setEligible(data.agents);
+        setLimits(data.limits ?? fallbackLimits);
+        setError("");
+        setLoaded(true);
+      })
       .catch(err => { if (!controller.signal.aborted) setError(crmError(err, "Available sources could not be loaded.")); });
     return () => controller.abort();
   }, [version]);
   const available = sources.filter(item => !source || item._id === source).reduce((sum, item) => sum + item.count, 0);
   const seats = selected.filter(id => eligible.some(agent => agent.id === id));
   const count = Number(quantity);
+  const maxQuantity = Math.min(limits.total, limits.perAgent * seats.length);
+  const validQuantity = Number.isSafeInteger(count) && count >= 1 && count <= maxQuantity;
+  const canSubmit = loaded && available > 0 && validQuantity && !busy;
   const planned = Math.min(count, available);
   async function assign() {
-    if (submitting.current || !seats.length || !Number.isInteger(count) || count < 1 || count > 1000) return;
+    if (submitting.current || !canSubmit) return;
     const payload = JSON.stringify({ source, agents: seats, quantity: count });
     const key = submission.current?.payload === payload ? submission.current.key : crypto.randomUUID();
     submission.current = { payload, key };
@@ -59,16 +72,21 @@ export default function LeadDistribution({ version, onSave }: { version: number;
         </select>
       </label>
       <label className="text-sm">Total leads to assign
-        <input className={fieldClass} type="number" required min={1} max={1000} value={quantity} disabled={busy} onChange={e => setQuantity(e.target.value)} />
+        <input className={fieldClass} type="number" required min={1} max={seats.length ? maxQuantity : limits.total}
+          value={quantity} disabled={busy} onChange={e => setQuantity(e.target.value)}
+          aria-describedby={seats.length ? "bulk-assignment-limit" : undefined} />
       </label>
       <fieldset disabled={busy}><legend className="text-sm">Agents</legend>
         <div className="mt-2 flex flex-wrap gap-3">{eligible.map(agent => <label key={agent.id} className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={seats.includes(agent.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids, agent.id] : ids.filter(id => id !== agent.id))} />{agent.name}
         </label>)}</div>
       </fieldset>
-      {loaded && <p className="text-sm text-slate-300">{available} available{seats.length > 0 && planned > 0 && " · " + seats.map((id, index) =>
+      {loaded && <p className="text-sm text-slate-300">{available} available{validQuantity && planned > 0 && " · " + seats.map((id, index) =>
         (eligible.find(agent => agent.id === id)?.name || "Agent") + " " + (Math.floor(planned / seats.length) + Number(index < planned % seats.length))).join(", ")}</p>}
-      <button className={buttonClass} disabled={!loaded || !available || !seats.length || !Number.isInteger(count) || count < 1 || count > 1000 || busy}>Assign leads</button>
+      {seats.length > 0 && <p id="bulk-assignment-limit" className="text-sm text-slate-300">
+        Up to {maxQuantity.toLocaleString("en")} leads for the selected agents.
+      </p>}
+      <button className={buttonClass} disabled={!canSubmit}>{busy ? "Assigning leads…" : "Assign leads"}</button>
     </form>
     {notice && <p role="status" className="mt-2 text-sm text-emerald-300">{notice}</p>}
     {error && <p role="alert" className="mt-2 text-sm text-red-300">{error}</p>}

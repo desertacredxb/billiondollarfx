@@ -44,6 +44,52 @@ test("agent work queue offers email editing and explicit outcomes before advanci
   assert.doesNotMatch(view({ readOnly: true }), /Add email|Edit email|Save outcome/);
 });
 
+test("bulk assignment enables 9,000 leads for nine agents", async () => {
+  const agents = Array.from({ length: 9 }, (_, index) => ({ id: `agent-${index + 1}`, name: `Agent ${index + 1}` }));
+  const state = [], refs = [], posts = [];
+  let stateIndex, refIndex, loadOptions;
+  const component = load("../components/crm/LeadDistribution.tsx", {
+    react: {
+      useState(initial) {
+        const key = stateIndex++;
+        if (!(key in state)) state[key] = initial;
+        return [state[key], value => { state[key] = typeof value === "function" ? value(state[key]) : value; }];
+      },
+      useRef(initial) { return refs[refIndex++] ??= { current: initial }; },
+      useEffect(effect) { loadOptions = effect; },
+    },
+    "../../lib/apiClient": {
+      async get() { return { data: { sources: [{ _id: "Fixture", count: 10_000 }], agents, limits: { perAgent: 1000, total: 20_000 } } }; },
+      async post(url, payload) { posts.push({ url, payload }); return { data: { assigned: 9000, counts: Array(9).fill(1000) } }; },
+    },
+    "../../lib/crm": crm,
+  }).default;
+  const view = () => { stateIndex = refIndex = 0; return component({ version: 0, onSave() {} }); };
+  view();
+  loadOptions();
+  await new Promise(setImmediate);
+  const initial = view();
+  find(initial, node => node.type === "select").props.onChange({ target: { value: "Fixture" } });
+  for (const agent of agents) {
+    const label = find(initial, node => node.type === "label" && node.props.children.at(-1) === agent.name);
+    find(label, node => node.type === "input").props.onChange({ target: { checked: true } });
+  }
+  const quantity = tree => find(tree, node => node.type === "input" && node.props.type === "number");
+  quantity(view()).props.onChange({ target: { value: "9000" } });
+  const ready = view();
+  assert.equal(quantity(ready).props.max, 9000);
+  assert.equal(find(ready, node => node.type === "button").props.disabled, false);
+  assert.match(renderToStaticMarkup(ready), /Agent 9 1000/);
+  find(ready, node => node.type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(posts.length, 1);
+  assert.ok(posts[0].url.endsWith("/distributions"));
+  assert.equal(posts[0].payload.quantity, 9000);
+  assert.deepEqual(posts[0].payload.agents, agents.map(agent => agent.id));
+  quantity(view()).props.onChange({ target: { value: "9001" } });
+  assert.equal(find(view(), node => node.type === "button").props.disabled, true);
+});
+
 test("lead CSV accepts the Email ID heading", async () => {
   const { readCrmFile } = load("../lib/crmImport.ts", {});
   const data = await readCrmFile({ name: "contacts.csv", text: async () => "Phone,Email ID\n+12025550101,contact@example.test" });
@@ -154,7 +200,8 @@ test("a calling team leader sees read-only member counts alongside their persona
   t.after(() => { global.window = oldWindow; global.document = oldDocument; });
   const leader = { id: "leader", name: "Leader", providerReported: false,
     verified: 0, connected: 0, uniqueConnected: 0, logged: 0, ready: 3, talkSeconds: 0 };
-  const member = { ...leader, id: "member", name: "Team member", providerReported: true, connected: 8, uniqueConnected: 5 };
+  const member = { ...leader, id: "member", name: "Team member", providerReported: true, connected: 8, uniqueConnected: 5,
+    dialerMapped: true, attendance: null, lastActivityAt: "2026-12-09T08:49:00Z" };
   const response = { agents: [leader], teamReportAgents: [member, leader], target: 90 };
   for (const permissions of [["crm", "crm_team", "crm_data_bank", "crm_view"], ["crm", "crm_data_bank"]]) {
     const page = crmPageHarness({ role: "manager", permissions }, response);
@@ -166,6 +213,8 @@ test("a calling team leader sees read-only member counts alongside their persona
       const markup = renderToStaticMarkup(table);
       assert.match(markup, /Team connected calls · 8 · 1 of 2 agents reporting/);
       assert.match(markup, /Team member<.*?>5 \/ 90<.*?>8<\/td>/s);
+      assert.match(markup, /9ance linked[\s\S]*No CRM check-in recorded[\s\S]*Last recorded call or outcome/);
+      assert.doesNotMatch(markup, /Last CRM activity/);
       assert.doesNotMatch(markup, /Provider deskphone|Agent dialer/);
     } else assert.equal(table, undefined);
   }
