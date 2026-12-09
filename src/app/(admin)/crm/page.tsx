@@ -61,8 +61,11 @@ function AgentRow({ agent, target, editable, onSave }: { agent: Agent; target: n
     <td className="px-3 py-3">
       <p>{agent.dialerMapped ? "9ance linked" : agent.indiaVoiceDeskphone && agent.indiaVoiceAgentNumber ? "9ance service unavailable" : "9ance line pending"}</p>
       {agent.dialerMapped && !reported && <p className="text-xs text-amber-200">No 9ance call starts reported for this date.</p>}
-      {agent.attendance && <p className="text-xs">{agent.attendance.onDuty ? "On duty" : "Checked out"} · In {dubaiTime(agent.attendance.firstIn)}{agent.attendance.lastOut && " · Out " + dubaiTime(agent.attendance.lastOut)} · {Math.floor(agent.attendance.seconds / 3600)}h {Math.floor(agent.attendance.seconds / 60) % 60}m</p>}
-      <p className="text-xs text-slate-300">{agent.lastActivityAt ? "Last CRM activity " + dubaiTime(agent.lastActivityAt) : "No CRM activity on report date"}</p>
+      <p className="text-xs">{agent.attendance ? <>
+        {agent.attendance.onDuty ? "CRM checked in" : "CRM checked out"} · In {dubaiTime(agent.attendance.firstIn)}
+        {agent.attendance.lastOut && " · Out " + dubaiTime(agent.attendance.lastOut)} · {Math.floor(agent.attendance.seconds / 3600)}h {Math.floor(agent.attendance.seconds / 60) % 60}m
+      </> : "No CRM check-in recorded"}</p>
+      <p className="text-xs text-slate-300">{agent.lastActivityAt ? "Last recorded call or outcome · " + dubaiTime(agent.lastActivityAt) : "No call or outcome records on report date"}</p>
     </td>
     {editable && <td className="min-w-52 px-3 py-3">
       <AgentDialerForm agent={agent} onSave={onSave} />
