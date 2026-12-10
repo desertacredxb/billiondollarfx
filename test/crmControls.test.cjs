@@ -100,6 +100,37 @@ test("lead CSV accepts the Email ID heading", async () => {
   assert.equal(data.leads[0].email, "contact@example.test");
 });
 
+test("the live report advances at Dubai midnight while a selected historical date stays open", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-10T19:59:59Z") });
+  const oldWindow = global.window, oldDocument = global.document;
+  let tick, install, cursor;
+  const state = [];
+  global.window = { setInterval(fn) { tick = fn; }, clearInterval() {} };
+  global.document = { addEventListener() {}, removeEventListener() {} };
+  t.after(() => { global.window = oldWindow; global.document = oldDocument; });
+  const { useDubaiCallingDate } = load("../lib/useDubaiCallingDate.ts", { "./crm": crm, react: {
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in state)) state[index] = typeof initial === "function" ? initial() : initial;
+      return [state[index], value => { state[index] = value; }];
+    },
+    useEffect(effect) { install = effect; },
+  } });
+  const render = () => { cursor = 0; return useDubaiCallingDate(); };
+  assert.equal(render().day, "2026-12-10");
+  const cleanup = install();
+  t.mock.timers.setTime(Date.parse("2026-12-10T20:00:00Z"));
+  tick();
+  assert.equal(render().day, "2026-12-11");
+  render().setDay("2026-12-05");
+  t.mock.timers.setTime(Date.parse("2026-12-11T20:00:00Z"));
+  tick();
+  assert.equal(render().day, "2026-12-05");
+  render().setDay("2026-12-12");
+  assert.equal(render().day, "2026-12-12");
+  cleanup();
+});
+
 function crmPageHarness(session = { role: "owner" }, bank = {}) {
   let cursor;
   let effects;
@@ -128,6 +159,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../components/ClientFinancials": { ...financials, useClientFinancials: () => ({}) },
     "../../../../lib/adminSession": { useAdminSession: () => session },
     "../../../../lib/crm": crm,
+    "../../../../lib/useDubaiCallingDate": load("../lib/useDubaiCallingDate.ts", { react: hooks, "./crm": crm }),
     "../../../../lib/crmImport": {},
     "../../../../lib/crmIbMenu": { useCrmHash: () => hash, ibSectionFor: () => null },
     "../../../../components/crm/LeadDetails": LeadDetails,
@@ -150,7 +182,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../components/crm/WorkConnections": () => null,
   }).default;
   function render() { cursor = 0; effects = []; return Page(); }
-  async function loadRows() { effects[1](); await new Promise(setImmediate); }
+  async function loadRows() { effects[2](); await new Promise(setImmediate); }
   const select = tree => find(tree, node => node.type === "label" && node.props.children[0] === "Lead list").props.children[1];
   const click = (tree, label) => {
     const item = find(tree, node => ["a", "button"].includes(node.type) && node.props.children === label);
@@ -158,7 +190,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     else item.props.onClick();
   };
 
-  async function loadOverview() { effects[2](); await new Promise(setImmediate); }
+  async function loadOverview() { effects[3](); await new Promise(setImmediate); }
   return { render, loadRows, loadOverview, select, click, requests, reads };
 }
 

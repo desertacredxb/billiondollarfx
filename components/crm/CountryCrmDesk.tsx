@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import api from "../../lib/apiClient";
 import { useAdminSession } from "../../lib/adminSession";
-import { buttonClass, cardClass, countryDesks, crmApi, crmError, dubaiDate, fieldClass, secondaryClass, STATUS_LABELS,
+import { useDubaiCallingDate } from "../../lib/useDubaiCallingDate";
+import { buttonClass, cardClass, countryDesks, crmApi, crmError, fieldClass, secondaryClass, STATUS_LABELS,
   type CountryDesk, type LeadPage, type Overview } from "../../lib/crm";
 import { importBatches, readCrmFile } from "../../lib/crmImport";
 import { CallingProgress, CallingRefreshStatus, TeamCallingReport } from "./CallingProgress";
@@ -35,7 +36,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
   const deskApi = crmApi + "/" + slug;
   const [desk, setDesk] = useState<Desk | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [day, setDay] = useState(dubaiDate);
+  const { day, setDay, today } = useDubaiCallingDate();
   const [checkedAt, setCheckedAt] = useState("");
   const [overviewError, setOverviewError] = useState("");
   const [agentId, setAgentId] = useState("");
@@ -75,14 +76,14 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
       } finally { reading = false; }
     }
     void load();
-    const timer = day === dubaiDate() ? window.setInterval(load, 15_000) : undefined;
+    const timer = day === today ? window.setInterval(load, 15_000) : undefined;
     document.addEventListener("visibilitychange", load);
     return () => {
       controller.abort();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", load);
     };
-  }, [owner, session?.email, country, day, name, refresh]);
+  }, [owner, session?.email, country, day, today, name, refresh]);
 
   useEffect(() => {
     if (!owner) return;
@@ -162,9 +163,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
       <h1 className="text-3xl font-semibold tracking-tight">CRM {name}</h1>
       <div className="flex flex-wrap items-end gap-2">
         <label className="block text-xs text-slate-300">Report date · Dubai
-          <input type="date" className={fieldClass + " mt-1"} value={day} onChange={event => {
-            if (event.target.value) setDay(event.target.value);
-          }} />
+          <input type="date" className={fieldClass + " mt-1"} value={day} onChange={event => setDay(event.target.value)} />
         </label>
         <button type="button" onClick={refreshDesk} aria-label="Refresh CRM report" className={secondaryClass}><RefreshCw size={18} /></button>
       </div>
@@ -176,7 +175,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
       <TeamCallingReport agents={agents} target={calling.target} desk={country} onSave={refreshDesk} />
     </> : !overviewError && <p role="status" className="text-sm text-slate-300">Loading {name} calling progress…</p>}
     {overviewError && <p role="status" className="text-sm text-amber-200">{overviewError}</p>}
-    <CallingPeriod day={day} version={refresh} desk={country} team />
+    <CallingPeriod day={day} today={today} version={refresh} desk={country} team />
     <SalesTargets day={day} version={refresh} desk={country} team />
     <section id="team-data" className={cardClass + " scroll-mt-20"} aria-labelledby="desk-team-data">
       <h2 id="desk-team-data" className="text-lg font-semibold">Team Data Bank</h2>
