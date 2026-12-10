@@ -1,6 +1,12 @@
 import api from "./apiClient";
 
 export const crmApi = process.env.NEXT_PUBLIC_API_BASE + "/api/crm";
+export const countryDesks = {
+  sri_lanka: { name: "Sri Lanka", slug: "sri-lanka" },
+  indonesia: { name: "Indonesia", slug: "indonesia" },
+} as const;
+export type CountryDesk = keyof typeof countryDesks;
+export type CrmDesk = "india" | CountryDesk;
 export const OUTCOME_LABELS = {
   ringing_but_no_response: "Ringing but no response",
   switched_off: "Switched off",
@@ -83,7 +89,7 @@ export type Overview = {
   day: string;
   target: number;
   owner: boolean;
-  desk?: "sri_lanka";
+  desk?: CountryDesk;
   dataBank?: (DataBankSummary & { available: number; autoAvailable: number }) | null;
   dataBankAgents?: { id: string; name: string }[];
   myDataBank?: PersonalDataBank | null;

@@ -12,7 +12,8 @@ import { useAdminSession } from "../../../../lib/adminSession";
 import DataBankRemarks from "../../../../components/crm/DataBankRemarks";
 import LeadDetails from "../../../../components/crm/LeadDetails";
 import LeadBoard from "../../../../components/crm/LeadBoard";
-import AgentDialerForm from "../../../../components/crm/AgentDialerForm";
+import { CallingProgress, CallingRefreshStatus, TeamCallingReport } from "../../../../components/crm/CallingProgress";
+import { CrmDeskNav, TeamDataBanks } from "../../../../components/crm/CrmDesks";
 import CallingPeriod from "../../../../components/crm/CallingPeriod";
 import SalesTargets from "../../../../components/crm/SalesTargets";
 import CallPay from "../../../../components/crm/CallPay";
@@ -25,9 +26,9 @@ import TeamLeadAssignments from "../../../../components/crm/TeamLeadAssignments"
 import WorkConnections from "../../../../components/crm/WorkConnections";
 import CallAssistant from "../../../../components/crm/CallAssistant";
 import { importBatches, readCrmFile } from "../../../../lib/crmImport";
-import { canCallLead,
+import { canCallLead, countryDesks,
   buttonClass, cardClass, crmApi, crmError, dubaiDate, dubaiTime, fieldClass,
-  BOARD_STAGES, OUTCOME_LABELS, type BrowserDial, type BoardStage, type LeadLane, LEAD_LISTS, secondaryClass, STATUS_LABELS, type Agent, type Lead, type LeadPage, type Overview,
+  BOARD_STAGES, OUTCOME_LABELS, type BrowserDial, type BoardStage, type LeadLane, LEAD_LISTS, secondaryClass, STATUS_LABELS, type Lead, type LeadPage, type Overview,
 } from "../../../../lib/crm";
 
 type OutcomeList = `outcome_${keyof typeof OUTCOME_LABELS}`;
@@ -38,46 +39,9 @@ type ImportSummary = { leads: number; calls: number; duplicates: number; emailsA
 const blank: LeadPage = { rows: [], total: 0, page: 1, limit: 50 };
 const number = new Intl.NumberFormat("en-GB");
 
-function hasCallReport(agent: Agent) {
-  return agent.providerReported === true || agent.verified > 0 || agent.connected > 0 ||
-    (agent.uniqueConnected ?? 0) > 0 || agent.talkSeconds > 0;
-}
-
-function Metric({ label, value, detail }: { label: string; value: string | number; detail?: string }) {
-  return <div className={cardClass}><p className="text-sm text-slate-400">{label}</p><p className="mt-2 text-2xl font-semibold tabular-nums text-slate-100">{value}</p>{detail && <p className="mt-1 text-xs text-slate-300">{detail}</p>}</div>;
-}
-
-function AgentRow({ agent, target, editable, onSave }: { agent: Agent; target: number; editable: boolean; onSave: () => void }) {
-  const reported = hasCallReport(agent);
-  const unique = reported ? agent.uniqueConnected : undefined;
-  return <tr className="border-t border-slate-700">
-    <th scope="row" className="px-3 py-3 text-left font-medium">{agent.name}</th>
-    <td className="px-3 py-3 tabular-nums">{agent.ready}</td>
-    <td className="px-3 py-3 tabular-nums">{agent.logged}</td>
-    <td className="px-3 py-3 tabular-nums">{unique ?? "—"} / {target}</td>
-    <td className="px-3 py-3 tabular-nums">{unique === undefined ? "—" : Math.max(0, target - unique)}</td>
-    <td className="px-3 py-3 tabular-nums">{reported ? agent.connected : "—"}</td>
-    <td className="px-3 py-3 tabular-nums">{reported ? Math.floor(agent.talkSeconds / 60) + "m " + agent.talkSeconds % 60 + "s" : "—"}</td>
-    <td className="px-3 py-3 tabular-nums">{agent.overdue ?? 0}</td>
-    <td className="px-3 py-3">
-      <p>{agent.dialerMapped ? "9ance linked" : agent.indiaVoiceDeskphone && agent.indiaVoiceAgentNumber ? "9ance service unavailable" : "9ance line pending"}</p>
-      {agent.dialerMapped && !reported && <p className="text-xs text-amber-200">No 9ance call starts reported for this date.</p>}
-      <p className="text-xs">{agent.attendance ? <>
-        {agent.attendance.onDuty ? "CRM checked in" : "CRM checked out"} · In {dubaiTime(agent.attendance.firstIn)}
-        {agent.attendance.lastOut && " · Out " + dubaiTime(agent.attendance.lastOut)} · {Math.floor(agent.attendance.seconds / 3600)}h {Math.floor(agent.attendance.seconds / 60) % 60}m
-      </> : "No CRM check-in recorded"}</p>
-      <p className="text-xs text-slate-300">{agent.lastActivityAt ? "Last recorded call or outcome · " + dubaiTime(agent.lastActivityAt) : "No call or outcome records on report date"}</p>
-    </td>
-    {editable && <td className="min-w-52 px-3 py-3">
-      <AgentDialerForm agent={agent} onSave={onSave} />
-    </td>}
-  </tr>;
-}
-
 export default function CrmPage() {
   const session = useAdminSession();
   const owner = session?.role === "owner";
-  const manageLeadData = owner || (session?.permissions?.includes("crm") && session.permissions.includes("crm_lead_data"));
   const readOnly = !owner && !!session?.permissions?.includes("crm_view") && !session.permissions.includes("crm");
   const reportOnly = !owner && !readOnly && !!session?.permissions?.includes("crm_team") && !session.permissions.includes("crm");
   const team = owner || readOnly || reportOnly;
@@ -106,6 +70,8 @@ export default function CrmPage() {
   const [search, setSearch] = useState("");
   const [agentFilter, setAgentFilter] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
+  const desk = overview?.desk;
+  const manageLeadData = !desk && (owner || (session?.permissions?.includes("crm") && session.permissions.includes("crm_lead_data")));
   const [leads, setLeads] = useState<LeadPage>(blank);
   const [selected, setSelected] = useState<Lead | null>(null);
   const [version, setVersion] = useState(0);
@@ -129,7 +95,7 @@ export default function CrmPage() {
   const [countsCheckedAt, setCountsCheckedAt] = useState("");
   const [countsDelayed, setCountsDelayed] = useState(false);
   const [openAssignment, setOpenAssignment] = useState(false);
-  const delegateAssignments = session?.permissions?.includes("crm_assign") === true && !owner;
+  const delegateAssignments = session?.permissions?.includes("crm_assign") === true && !owner && !desk;
   const [assignmentSearch, setAssignmentSearch] = useState<string | null>(null);
   const contactRevision = session?.contactRevision || 0;
   const [shownRevision, setShownRevision] = useState(contactRevision);
@@ -345,23 +311,10 @@ export default function CrmPage() {
 
   const agents = overview?.agents || [];
   const callingAgents = agents.filter(agent => agent.callTarget !== null);
-  const reportAgents = team ? callingAgents : callerWithTeamReport ? overview?.teamReportAgents?.filter(agent => agent.callTarget !== null) : undefined;
-  const reportingMembers = callerWithTeamReport ? reportAgents?.filter(hasCallReport) : undefined;
+  const reportAgents = team ? callingAgents : callerWithTeamReport && !desk ? overview?.teamReportAgents?.filter(agent => agent.callTarget !== null) : undefined;
   const teamProgress = team || overview?.teamTargetsOnly;
   const progressAgents = overview?.teamTargetsOnly ? reportAgents ?? [] : callingAgents;
   const target = overview?.target || 90;
-  const uniqueConnected = progressAgents.reduce((sum, agent) => sum + (agent.uniqueConnected || 0), 0);
-  const reportedAgents = progressAgents.filter(hasCallReport);
-  const connected = reportedAgents.reduce((sum, agent) => sum + agent.connected, 0);
-  const hasUnique = reportedAgents.some(agent => typeof agent.uniqueConnected === "number");
-  const dailyTarget = number.format(teamProgress || agents.length ? progressAgents.reduce((sum, agent) => sum + (agent.callTarget ?? target), 0) : target);
-  const waiting = overview?.desk === "sri_lanka" ? "Voiger dialer" : !teamProgress && agents[0]?.dialerMapped === false && overview?.indiaVoiceConfigured &&
-    (!agents[0].indiaVoiceDeskphone || !agents[0].indiaVoiceAgentNumber) ? "Line setup pending" : "Awaiting 9ance";
-  const reportDetail = reportedAgents.length
-    ? (teamProgress ? "Call records received for " + reportedAgents.length + " of " + progressAgents.length + " agents." : "Confirmed pickups received so far.")
-    : "No dialer records received for this date.";
-  const ready = (overview?.teamTargetsOnly ? progressAgents : agents).reduce((sum, agent) => sum + agent.ready, 0);
-  const logged = (overview?.teamTargetsOnly ? progressAgents : agents).reduce((sum, agent) => sum + agent.logged, 0);
   const recordAgents = managerBank ? overview?.dataBankAgents || [] : agents;
   const agentNames = new Map(recordAgents.map(agent => [agent.id, agent.name]));
   const stock = teamRecords ? overview?.dataBank : overview?.myDataBank;
@@ -421,11 +374,11 @@ export default function CrmPage() {
     <div className="mx-auto max-w-[1450px] space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 ref={pageHeading} className="scroll-mt-20 text-3xl font-semibold tracking-tight">{ibSection ? (owner ? "Team IB" : "My IB") : overview?.desk === "sri_lanka" ? "Sri Lanka CRM" : "BDFX CRM"}</h1>
+          <h1 ref={pageHeading} className="scroll-mt-20 text-3xl font-semibold tracking-tight">{ibSection ? (owner ? "Team IB" : "My IB") :
+            desk ? "CRM " + countryDesks[desk].name : owner || overview ? "CRM India" : "BDFX CRM"}</h1>
           {!ibSection && <p className="mt-2 text-sm text-slate-300">{managerBank ? "Manage leads and assignments across the team." : owner ? "Assign leads, monitor callbacks and track verified calling progress." : reportOnly ? "View team calling activity and overdue follow-ups." : readOnly ? "View lead lists and team calling reports." : "Work your assigned leads and see your client conversions."}</p>}
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          {!ibSection && owner && <Link href="/crm/sri-lanka" className={secondaryClass}>Sri Lanka Data Bank</Link>}
           {!ibSection && manageLeadData && <a className={buttonClass} href="#bulk-assign">Bulk assign leads</a>}
           {!ibSection && (owner || delegateAssignments) && <button type="button" className={secondaryClass} aria-expanded={assignmentSearch !== null}
             onClick={() => setAssignmentSearch(assignmentSearch === null ? "" : null)}>Team lead assignments</button>}
@@ -436,6 +389,7 @@ export default function CrmPage() {
           <button type="button" onClick={refresh} aria-label="Refresh CRM report" className={secondaryClass}><RefreshCw size={18} /></button>
         </div>
       </header>
+      {!ibSection && owner && <CrmDeskNav current="india" />}
       {!ibSection && canViewTeamBank && <nav aria-label="CRM workspace" className="flex flex-wrap gap-2">
         <a href="#team-data" className={managerBank ? buttonClass : secondaryClass}>Team data management</a>
         <a id="my-calling" href="#my-calling" className={personalBank ? buttonClass : secondaryClass}>My calling workspace</a>
@@ -465,38 +419,23 @@ export default function CrmPage() {
         <IbReferrals key={[contactRevision, session?.email, ibAgent, ibSection, ibSection === "ib-clients" ? ibSearch : "", day].join("|")}
           section={ibSection} day={day} agent={owner ? ibAgent : ""} search={ibSection === "ib-clients" ? ibSearch : ""} owner={owner} team={team} version={version} />
       </> : <>
-      {session && <CallingPeriod key={session.email} day={day} version={version} team={team || callerWithTeamReport} />}
+      {session && <CallingPeriod key={[session.email, desk].join(":")} day={day} version={version} desk={desk} team={team || (!desk && callerWithTeamReport)} />}
       {session && (owner || session.permissions.includes("crm")) &&
-        <SalesTargets key={session.email} day={day} version={version} team={owner || session.permissions.includes("crm_sales_team")} />}
+        <SalesTargets key={[session.email, desk].join(":")} day={day} version={version} desk={desk} team={owner || (!desk && session.permissions.includes("crm_sales_team"))} />}
       {overview && overview.day === day && <>
         {callerWithTeamReport && <h2 className="text-lg font-semibold">{teamProgress ? "Team calling progress" : "My calling progress"}</h2>}
-        <section aria-label="Calling progress" className={"grid gap-3 sm:grid-cols-2 " + "xl:grid-cols-4"}>
-          <Metric label="Unique connected customers" value={hasUnique ? number.format(uniqueConnected) + " / " + dailyTarget : waiting} detail={hasUnique ? "Each customer counts once per agent per day." : "Daily target " + dailyTarget} />
-          <Metric label="Ready leads and callbacks" value={number.format(ready)} />
-          <Metric label="Outcomes logged" value={number.format(logged)} />
-          <Metric label="Connected calls" value={reportedAgents.length ? number.format(connected) : waiting} detail={reportDetail} />
-        </section>
-        {day === dubaiDate() && countsCheckedAt && <p className="text-xs text-slate-400">{countsDelayed ? "CRM refresh delayed. Last successful refresh " : "CRM refreshed "}{new Date(countsCheckedAt).toLocaleTimeString("en-GB", { timeZone: "Asia/Dubai" })} Dubai · Refreshes every 15 seconds</p>}
+        <CallingProgress agents={progressAgents} activityAgents={overview.teamTargetsOnly ? progressAgents : agents}
+          target={target} team={teamProgress} desk={desk} indiaVoiceConfigured={overview.indiaVoiceConfigured} />
+        <CallingRefreshStatus day={day} checkedAt={countsCheckedAt} delayed={countsDelayed} />
         <p className="flex flex-wrap items-center gap-2 text-sm text-slate-300"><Phone size={16} className="text-[#d6b659]" />
-          {overview.desk === "sri_lanka" ? "Use Voiger for Sri Lanka calls and save the outcome here." : teamProgress ? "Staff calling uses 9ance." : sipUser ? "Call your assigned leads with the CRM headset." :
+          {desk === "sri_lanka" ? "Use Voiger for Sri Lanka calls and save the outcome here." : desk === "indonesia" ? "Indonesia dialer setup is pending." : teamProgress ? "Staff calling uses 9ance." : sipUser ? "Call your assigned leads with the CRM headset." :
             !overview.indiaVoiceConfigured ? "9ance service unavailable." : hasLine ? "9ance headset setup pending." : "9ance line pending."}
         </p>
-        {reportAgents && <section className={cardClass} aria-labelledby="crm-team">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="crm-team" className="text-lg font-semibold">Team calling report</h2>
-            {(owner || session?.permissions.includes("crm_staff")) && <Link href="/staff-users" className={secondaryClass}>Manage CRM agents</Link>}
-          </div>
-          {reportingMembers && <p className="mt-1 text-sm text-slate-300">Team connected calls · {reportingMembers.length
-            ? number.format(reportingMembers.reduce((total, agent) => total + agent.connected, 0)) : "Awaiting 9ance"} · {reportingMembers.length} of {reportAgents.length} agents reporting</p>}
-          {reportAgents.length ? <div className="mt-4 overflow-x-auto">
-            <table className="w-full whitespace-nowrap text-left text-sm">
-              <thead className="text-xs text-slate-300"><tr>{["Agent", "Ready", "Logged", "Unique pickups", "Pickups left", "Connected calls", "Talk time", "Overdue now", "Member status", ...(owner ? ["Agent dialer"] : [])].map(label => <th scope="col" className="px-3 py-2" key={label}>{label}</th>)}</tr></thead>
-              <tbody>{reportAgents.map(agent => <AgentRow key={[agent.id, agent.indiaVoiceDeskphone, agent.indiaVoiceAgentNumber, agent.indiaVoiceSipUser, agent.indiaVoiceExtension].join(":")} agent={agent} target={agent.callTarget ?? target} editable={owner} onSave={refresh} />)}</tbody>
-            </table>
-          </div> : <p className="mt-3 text-sm text-slate-300">No active CRM callers for this report.</p>}
-        </section>}
+        {reportAgents && <TeamCallingReport agents={reportAgents} target={target} desk={desk} editDialer={owner && !desk}
+          manageAgents={owner || session?.permissions.includes("crm_staff")} showSummary={callerWithTeamReport} onSave={refresh} />}
         <section id="team-data" className={cardClass + " scroll-mt-20"} aria-labelledby="data-bank-stock">
-          <h2 className="text-lg font-semibold" id="data-bank-stock">{teamRecords ? "Current Data Bank" : "My Data Bank"}</h2>
+          <h2 className="text-lg font-semibold" id="data-bank-stock">{owner ? "Team Data Bank" : teamRecords ? "Current Data Bank" : "My Data Bank"}</h2>
+          {owner && <TeamDataBanks version={version} />}
           <p className="mt-1 text-sm text-slate-400">{teamRecords ? "Current stock across all dates." : "Your assigned leads across all dates. Saving a remark can add a fresh lead to your pending calls."}</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {stockCards.map(([list, label, count, action]) =>

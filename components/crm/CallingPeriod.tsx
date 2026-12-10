@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import api from "../../lib/apiClient";
-import { cardClass, crmApi, crmError, dubaiDate, fieldClass } from "../../lib/crm";
+import { cardClass, crmApi, crmError, dubaiDate, fieldClass, type CountryDesk } from "../../lib/crm";
 
 type Counts = {
   connected: number; unique: number; monthlyTarget: number | null; pending: number | null;
@@ -10,7 +10,7 @@ type Counts = {
   dayConnected: number; dayUnique: number; dayTarget: number | null; dayShort: number | null;
 };
 type CallRow = Counts & { id: string; name: string };
-type CallPeriod = { from: string; through: string; until: string; scheduleAvailable: boolean;
+type CallPeriod = { from: string; through: string; until: string; desk?: CountryDesk; callRecordsAvailable?: boolean; scheduleAvailable: boolean;
   rows: CallRow[]; teamTotals: Counts & { scheduled: number; accounts: number } };
 const dayColumns = [
   ["dayTarget", "Target"], ["dayUnique", "Achieved"], ["dayShort", "Short"], ["dayConnected", "Connected calls"],
@@ -23,13 +23,14 @@ const number = new Intl.NumberFormat("en-GB");
 const dates = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const dateLabel = (day: string) => dates.format(new Date(day + "T00:00:00Z"));
 const display = (value: number | null | undefined) => value == null ? "—" : number.format(value);
+const scheduledTargets = new Set<keyof Counts>(["dayTarget", "monthlyTarget", "targetToDate"]);
 
 function endingMonth(day: string) {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1 + Number(date >= 21), 1)).toISOString().slice(0, 7);
 }
 
-export default function CallingPeriod({ day, team, version }: { day: string; team: boolean; version: number }) {
+export default function CallingPeriod({ day, team, version, desk }: { day: string; team: boolean; version: number; desk?: CountryDesk }) {
   const [open, setOpen] = useState(true);
   const [view, setView] = useState<"day" | "month">("month");
   const [period, setPeriod] = useState<"calendar" | "payroll">("calendar");
@@ -56,14 +57,15 @@ export default function CallingPeriod({ day, team, version }: { day: string; tea
     if (!open || !allowed) return;
     const controller = new AbortController();
     setError("");
-    api.get<CallPeriod>(crmApi + "/calling-period", { params: { through, period: calendar ? "calendar" : undefined }, signal: controller.signal })
+    api.get<CallPeriod>(crmApi + "/calling-period", { params: { through, period: calendar ? "calendar" : undefined, desk }, signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted) setReport(data); })
       .catch(err => { if (!controller.signal.aborted) setError(crmError(err, "Could not refresh the calling report.")); });
     return () => controller.abort();
-  }, [allowed, calendar, open, through, version]);
-  const current = report?.through === through && (calendar ? report.from.endsWith("-01") : report.from.endsWith("-21")) ? report : null;
+  }, [allowed, calendar, desk, open, through, version]);
+  const current = report?.through === through && report.desk === desk && (calendar ? report.from.endsWith("-01") : report.from.endsWith("-21")) ? report : null;
   const rows = current?.rows || [];
   const totals = current?.teamTotals;
+  const valueFor = (row: Counts, key: keyof Counts) => display(current?.callRecordsAvailable === false && !scheduledTargets.has(key) ? null : row[key]);
   return <section id="monthly-calling" className={cardClass} aria-label="Calling target report">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <button type="button" className="text-lg font-semibold" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -105,18 +107,22 @@ export default function CallingPeriod({ day, team, version }: { day: string; tea
       {allowed && current && <>
         <p className="mt-2 text-sm text-slate-300">{view === "month" ? dateLabel(current.from) + " – " + dateLabel(current.until) + " · Calls through " : ""}{dateLabel(through)} Dubai</p>
         <p className="mt-1 text-sm text-slate-300">Achieved counts verified unique pickups. The target uses each caller’s quota and HR schedule. Each customer counts once per caller per Dubai day.</p>
+        {current.callRecordsAvailable === false && rows.length > 0 && <p className="mt-2 text-sm text-amber-200">
+          {desk === "sri_lanka" ? "Awaiting Voiger call reports." : "Dialer reporting setup is pending."}
+        </p>}
+        {!rows.length && desk && <p className="mt-2 text-sm text-slate-300">No active CRM callers for this report.</p>}
         <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm">
           <thead><tr>{["Agent", ...columns.map(([, label]) => label)].map(label =>
             <th className="p-2" scope="col" key={label}>{label}</th>)}</tr></thead>
           <tbody>{rows.map(row => <tr key={row.id} className="border-t border-slate-700">
             <th className="p-2" scope="row">{row.name}</th>
             {columns.map(([key]) =>
-              <td key={key} className="p-2 tabular-nums">{display(row[key])}</td>)}
+              <td key={key} className="p-2 tabular-nums">{valueFor(row, key)}</td>)}
           </tr>)}</tbody>
           {totals && <tfoot><tr className="border-t border-slate-600 font-semibold">
             <th className="p-2" scope="row">Team total</th>
             {columns.map(([key]) =>
-              <td key={key} className="p-2 tabular-nums">{display(totals[key])}</td>)}</tr></tfoot>}
+              <td key={key} className="p-2 tabular-nums">{valueFor(totals, key)}</td>)}</tr></tfoot>}
         </table></div>
         {!current.scheduleAvailable ? <p role="status" className="mt-2 text-sm text-amber-200">HR schedules could not be refreshed. Targets and pending counts will appear when schedules are available.</p> :
           totals && totals.scheduled < totals.accounts && <p className="mt-2 text-sm text-amber-200">— means the HR schedule is pending. Team targets and shortfalls cover {totals.scheduled} of {totals.accounts} accounts.</p>}
