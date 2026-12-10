@@ -11,7 +11,7 @@ type Counts = {
 };
 type CallRow = Counts & { id: string; name: string };
 type CallPeriod = { from: string; through: string; until: string; desk?: CountryDesk; callRecordsAvailable?: boolean; scheduleAvailable: boolean;
-  rows: CallRow[]; teamTotals: Counts & { scheduled: number; accounts: number } };
+  rows: CallRow[]; teamTotals: Counts & { scheduled: number; accounts: number; provisional?: boolean } };
 const dayColumns = [
   ["dayTarget", "Target"], ["dayUnique", "Achieved"], ["dayShort", "Short"], ["dayConnected", "Connected calls"],
 ] as const;
@@ -56,12 +56,30 @@ export default function CallingPeriod({ day, team, version, desk }: { day: strin
   useEffect(() => {
     if (!open || !allowed) return;
     const controller = new AbortController();
+    let reading = false;
     setError("");
-    api.get<CallPeriod>(crmApi + "/calling-period", { params: { through, period: calendar ? "calendar" : undefined, desk }, signal: controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) setReport(data); })
-      .catch(err => { if (!controller.signal.aborted) setError(crmError(err, "Could not refresh the calling report.")); });
-    return () => controller.abort();
-  }, [allowed, calendar, desk, open, through, version]);
+    async function load() {
+      if (reading || document.hidden || controller.signal.aborted) return;
+      reading = true;
+      try {
+        const { data } = await api.get<CallPeriod>(crmApi + "/calling-period", { params: { through, period: calendar ? "calendar" : undefined, desk }, signal: controller.signal });
+        if (!controller.signal.aborted) {
+          setReport(data);
+          setError("");
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) setError(crmError(err, "Could not refresh the calling report."));
+      } finally { reading = false; }
+    }
+    void load();
+    const timer = through === today ? window.setInterval(load, 15_000) : undefined;
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [allowed, calendar, desk, open, through, today, version]);
   const current = report?.through === through && report.desk === desk && (calendar ? report.from.endsWith("-01") : report.from.endsWith("-21")) ? report : null;
   const rows = current?.rows || [];
   const totals = current?.teamTotals;
@@ -106,7 +124,7 @@ export default function CallingPeriod({ day, team, version, desk }: { day: strin
       {allowed && !current && !error && <p role="status">Loading calling report…</p>}
       {allowed && current && <>
         <p className="mt-2 text-sm text-slate-300">{view === "month" ? dateLabel(current.from) + " – " + dateLabel(current.until) + " · Calls through " : ""}{dateLabel(through)} Dubai</p>
-        <p className="mt-1 text-sm text-slate-300">Achieved counts verified unique pickups. The target uses each caller’s quota and HR schedule. Each customer counts once per caller per Dubai day.</p>
+        <p className="mt-1 text-sm text-slate-300">Targets follow each caller’s dates in this desk and HR work schedule. Achieved counts one verified pickup per customer, caller and Dubai day.</p>
         {current.callRecordsAvailable === false && rows.length > 0 && <p className="mt-2 text-sm text-amber-200">
           {desk === "sri_lanka" ? "Awaiting Voiger call reports." : "Dialer reporting setup is pending."}
         </p>}
@@ -124,8 +142,7 @@ export default function CallingPeriod({ day, team, version, desk }: { day: strin
             {columns.map(([key]) =>
               <td key={key} className="p-2 tabular-nums">{valueFor(totals, key)}</td>)}</tr></tfoot>}
         </table></div>
-        {!current.scheduleAvailable ? <p role="status" className="mt-2 text-sm text-amber-200">HR schedules could not be refreshed. Targets and pending counts will appear when schedules are available.</p> :
-          totals && totals.scheduled < totals.accounts && <p className="mt-2 text-sm text-amber-200">— means the HR schedule is pending. Team targets and shortfalls cover {totals.scheduled} of {totals.accounts} accounts.</p>}
+        {totals?.provisional && <p className="mt-2 text-sm text-amber-200">Dates awaiting an HR schedule use the caller’s full daily quota. Targets update when HR confirms working days and leave.</p>}
       </>}
     </>}
   </section>;
