@@ -353,7 +353,7 @@ export default function CrmPage() {
   const connected = reportedAgents.reduce((sum, agent) => sum + agent.connected, 0);
   const hasUnique = reportedAgents.some(agent => typeof agent.uniqueConnected === "number");
   const dailyTarget = number.format(teamProgress || agents.length ? progressAgents.reduce((sum, agent) => sum + (agent.callTarget ?? target), 0) : target);
-  const waiting = !teamProgress && agents[0]?.dialerMapped === false && overview?.indiaVoiceConfigured &&
+  const waiting = overview?.desk === "sri_lanka" ? "Separate dialer" : !teamProgress && agents[0]?.dialerMapped === false && overview?.indiaVoiceConfigured &&
     (!agents[0].indiaVoiceDeskphone || !agents[0].indiaVoiceAgentNumber) ? "Line setup pending" : "Awaiting 9ance";
   const reportDetail = reportedAgents.length
     ? (teamProgress ? "Call records received for " + reportedAgents.length + " of " + progressAgents.length + " agents." : "Confirmed pickups received so far.")
@@ -412,10 +412,11 @@ export default function CrmPage() {
     <div className="mx-auto max-w-[1450px] space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 ref={pageHeading} className="scroll-mt-20 text-3xl font-semibold tracking-tight">{ibSection ? (owner ? "Team IB" : "My IB") : "BDFX CRM"}</h1>
+          <h1 ref={pageHeading} className="scroll-mt-20 text-3xl font-semibold tracking-tight">{ibSection ? (owner ? "Team IB" : "My IB") : overview?.desk === "sri_lanka" ? "Sri Lanka CRM" : "BDFX CRM"}</h1>
           {!ibSection && <p className="mt-2 text-sm text-slate-300">{managerBank ? "Manage leads and assignments across the team." : owner ? "Assign leads, monitor callbacks and track verified calling progress." : reportOnly ? "View team calling activity and overdue follow-ups." : readOnly ? "View lead lists and team calling reports." : "Work your assigned leads and see your client conversions."}</p>}
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          {!ibSection && owner && <Link href="/crm/sri-lanka" className={secondaryClass}>Sri Lanka desk</Link>}
           {!ibSection && manageLeadData && <a className={buttonClass} href="#bulk-assign">Bulk assign leads</a>}
           {!ibSection && (owner || delegateAssignments) && <button type="button" className={secondaryClass} aria-expanded={assignmentSearch !== null}
             onClick={() => setAssignmentSearch(assignmentSearch === null ? "" : null)}>Team lead assignments</button>}
@@ -467,7 +468,7 @@ export default function CrmPage() {
         </section>
         {day === dubaiDate() && countsCheckedAt && <p className="text-xs text-slate-400">{countsDelayed ? "CRM refresh delayed. Last successful refresh " : "CRM refreshed "}{new Date(countsCheckedAt).toLocaleTimeString("en-GB", { timeZone: "Asia/Dubai" })} Dubai · Refreshes every 15 seconds</p>}
         <p className="flex flex-wrap items-center gap-2 text-sm text-slate-300"><Phone size={16} className="text-[#d6b659]" />
-          {teamProgress ? "Staff calling uses 9ance." : sipUser ? "Call your assigned leads with the CRM headset." :
+          {overview.desk === "sri_lanka" ? "Use your Sri Lanka dialer and save the outcome here." : teamProgress ? "Staff calling uses 9ance." : sipUser ? "Call your assigned leads with the CRM headset." :
             !overview.indiaVoiceConfigured ? "9ance service unavailable." : hasLine ? "9ance headset setup pending." : "9ance line pending."}
         </p>
         {reportAgents && <section className={cardClass} aria-labelledby="crm-team">
