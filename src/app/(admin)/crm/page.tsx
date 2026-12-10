@@ -9,6 +9,7 @@ import IbReferrals from "../../../../components/crm/IbReferrals";
 import { Phone, RefreshCw, Upload } from "lucide-react";
 import api from "../../../../lib/apiClient";
 import { useAdminSession } from "../../../../lib/adminSession";
+import { useDubaiCallingDate } from "../../../../lib/useDubaiCallingDate";
 import DataBankRemarks from "../../../../components/crm/DataBankRemarks";
 import LeadDetails from "../../../../components/crm/LeadDetails";
 import LeadBoard from "../../../../components/crm/LeadBoard";
@@ -27,7 +28,7 @@ import WorkConnections from "../../../../components/crm/WorkConnections";
 import CallAssistant from "../../../../components/crm/CallAssistant";
 import { importBatches, readCrmFile } from "../../../../lib/crmImport";
 import { canCallLead, countryDesks,
-  buttonClass, cardClass, crmApi, crmError, dubaiDate, dubaiTime, fieldClass,
+  buttonClass, cardClass, crmApi, crmError, dubaiTime, fieldClass,
   BOARD_STAGES, OUTCOME_LABELS, type BrowserDial, type BoardStage, type LeadLane, LEAD_LISTS, secondaryClass, STATUS_LABELS, type Lead, type LeadPage, type Overview,
 } from "../../../../lib/crm";
 
@@ -57,7 +58,7 @@ export default function CrmPage() {
   const [ibSearch, setIbSearch] = useState("");
   const [ibSearchInput, setIbSearchInput] = useState("");
   const canAssign = Boolean(session) && !readOnly && !reportOnly;
-  const [day, setDay] = useState(dubaiDate);
+  const { day, setDay, today } = useDubaiCallingDate();
   const [chosenView, setView] = useState<View | null>(null);
   const view = chosenView ?? (managerBank ? "leads" : "queue");
   const [leadList, setLeadList] = useState<LeadList | "all">("all");
@@ -182,9 +183,9 @@ export default function CrmPage() {
       finally { reading = false; }
     }
     void refreshCounts();
-    const timer = day === dubaiDate() ? window.setInterval(refreshCounts, 15_000) : undefined;
+    const timer = day === today ? window.setInterval(refreshCounts, 15_000) : undefined;
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [day, session?.email, session?.role, version, managerBank]);
+  }, [day, today, session?.email, session?.role, version, managerBank]);
 
   useEffect(() => {
     if (selected) detail.current?.scrollIntoView({ block: "nearest" });
@@ -384,7 +385,7 @@ export default function CrmPage() {
             onClick={() => setAssignmentSearch(assignmentSearch === null ? "" : null)}>Team lead assignments</button>}
           {!team && <a href={ibSection ? "#calling" : "#ib-dashboard"} className={secondaryClass}>{ibSection ? "Back to calling" : "My IB dashboard"}</a>}
           <label className="block text-xs text-slate-300">Report date · Dubai
-            <input type="date" className={fieldClass + " mt-1"} value={day} onChange={event => { if (event.target.value) setDay(event.target.value); }} />
+            <input type="date" className={fieldClass + " mt-1"} value={day} onChange={event => setDay(event.target.value)} />
           </label>
           <button type="button" onClick={refresh} aria-label="Refresh CRM report" className={secondaryClass}><RefreshCw size={18} /></button>
         </div>
@@ -419,7 +420,7 @@ export default function CrmPage() {
         <IbReferrals key={[contactRevision, session?.email, ibAgent, ibSection, ibSection === "ib-clients" ? ibSearch : "", day].join("|")}
           section={ibSection} day={day} agent={owner ? ibAgent : ""} search={ibSection === "ib-clients" ? ibSearch : ""} owner={owner} team={team} version={version} />
       </> : <>
-      {session && <CallingPeriod key={[session.email, desk].join(":")} day={day} version={version} desk={desk} team={team || (!desk && callerWithTeamReport)} />}
+      {session && <CallingPeriod key={[session.email, desk].join(":")} day={day} today={today} version={version} desk={desk} team={team || (!desk && callerWithTeamReport)} />}
       {session && (owner || session.permissions.includes("crm")) &&
         <SalesTargets key={[session.email, desk].join(":")} day={day} version={version} desk={desk} team={owner || (!desk && session.permissions.includes("crm_sales_team"))} />}
       {overview && overview.day === day && <>

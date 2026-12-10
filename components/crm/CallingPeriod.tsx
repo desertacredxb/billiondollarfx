@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import api from "../../lib/apiClient";
-import { cardClass, crmApi, crmError, dubaiDate, fieldClass, type CountryDesk } from "../../lib/crm";
+import { cardClass, crmApi, crmError, dubaiTime, fieldClass, type CountryDesk } from "../../lib/crm";
 
 type Counts = {
   connected: number; unique: number; monthlyTarget: number | null; pending: number | null;
@@ -10,8 +10,9 @@ type Counts = {
   dayConnected: number; dayUnique: number; dayTarget: number | null; dayShort: number | null;
 };
 type CallRow = Counts & { id: string; name: string };
-type CallPeriod = { from: string; through: string; until: string; desk?: CountryDesk; callRecordsAvailable?: boolean; scheduleAvailable: boolean;
-  rows: CallRow[]; teamTotals: Counts & { scheduled: number; accounts: number; provisional?: boolean } };
+type CallPeriod = { from: string; through: string; until: string; desk?: CountryDesk; callRecordsAvailable?: boolean;
+  scheduleFetchedAt?: string; scheduleStale?: boolean;
+  rows: CallRow[]; teamTotals: Counts & { scheduled: number; accounts: number; provisional?: boolean; dayProvisional?: boolean } };
 const dayColumns = [
   ["dayTarget", "Target"], ["dayUnique", "Achieved"], ["dayShort", "Short"], ["dayConnected", "Connected calls"],
 ] as const;
@@ -30,14 +31,14 @@ function endingMonth(day: string) {
   return new Date(Date.UTC(year, month - 1 + Number(date >= 21), 1)).toISOString().slice(0, 7);
 }
 
-export default function CallingPeriod({ day, team, version, desk }: { day: string; team: boolean; version: number; desk?: CountryDesk }) {
+export default function CallingPeriod({ day, today, team, version, desk }: { day: string; today: string; team: boolean; version: number; desk?: CountryDesk }) {
   const [open, setOpen] = useState(true);
   const [view, setView] = useState<"day" | "month">("month");
   const [period, setPeriod] = useState<"calendar" | "payroll">("calendar");
-  const today = dubaiDate();
   const pageDay = day > today ? today : day;
-  const [selection, setSelection] = useState({ pageDay, date: pageDay });
-  const through = selection.pageDay === pageDay ? selection.date : pageDay;
+  const pageSelection = pageDay === today ? "live" : pageDay;
+  const [selection, setSelection] = useState<{ pageSelection: string; date: string | null }>({ pageSelection, date: null });
+  const through = selection.pageSelection === pageSelection ? selection.date ?? pageDay : pageDay;
   const calendar = period === "calendar" && through >= "2026-12-01";
   const month = calendar ? through.slice(0, 7) : endingMonth(through);
   const latestMonth = calendar ? today.slice(0, 7) : endingMonth(today);
@@ -45,7 +46,7 @@ export default function CallingPeriod({ day, team, version, desk }: { day: strin
   const [report, setReport] = useState<CallPeriod | null>(null);
   const [error, setError] = useState("");
   const allowed = through >= "2026-11-21" && through <= today;
-  const selectDay = (date: string) => { if (date) setSelection({ pageDay, date }); };
+  const selectDay = (date: string) => { if (date) setSelection({ pageSelection, date: date === pageDay ? null : date }); };
   function selectMonth(value: string) {
     if (!value) return;
     if (value === latestMonth) return selectDay(today);
@@ -83,6 +84,7 @@ export default function CallingPeriod({ day, team, version, desk }: { day: strin
   const current = report?.through === through && report.desk === desk && (calendar ? report.from.endsWith("-01") : report.from.endsWith("-21")) ? report : null;
   const rows = current?.rows || [];
   const totals = current?.teamTotals;
+  const provisional = view === "day" ? totals?.dayProvisional : totals?.provisional;
   const valueFor = (row: Counts, key: keyof Counts) => display(current?.callRecordsAvailable === false && !scheduledTargets.has(key) ? null : row[key]);
   return <section id="monthly-calling" className={cardClass} aria-label="Calling target report">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -142,7 +144,10 @@ export default function CallingPeriod({ day, team, version, desk }: { day: strin
             {columns.map(([key]) =>
               <td key={key} className="p-2 tabular-nums">{valueFor(totals, key)}</td>)}</tr></tfoot>}
         </table></div>
-        {totals?.provisional && <p className="mt-2 text-sm text-amber-200">Dates awaiting an HR schedule use the caller’s full daily quota. Targets update when HR confirms working days and leave.</p>}
+        {current.scheduleFetchedAt && <p className={"mt-2 text-xs " + (current.scheduleStale ? "text-amber-200" : "text-slate-300")}>
+          {current.scheduleStale ? "HR schedule refresh delayed. Last synced " : "HR schedule synced "}{dubaiTime(current.scheduleFetchedAt)} Dubai.
+        </p>}
+        {provisional && <p className="mt-2 text-sm text-amber-200">Dates awaiting an HR schedule use the caller’s full daily quota. Targets update when HR confirms working days and leave.</p>}
       </>}
     </>}
   </section>;
