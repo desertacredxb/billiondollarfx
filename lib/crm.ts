@@ -51,7 +51,7 @@ export const cardClass = "rounded-xl border border-slate-700 bg-[#101827] p-4 sm
 export type Agent = {
   id: string;
   name: string;
-  dialer?: "9ance";
+  dialer?: "9ance" | "external";
   indiaVoiceExtension?: string;
   indiaVoiceSipUser?: string;
   indiaVoiceDeskphone?: string;
@@ -83,6 +83,7 @@ export type Overview = {
   day: string;
   target: number;
   owner: boolean;
+  desk?: "sri_lanka";
   dataBank?: (DataBankSummary & { available: number; autoAvailable: number }) | null;
   dataBankAgents?: { id: string; name: string }[];
   myDataBank?: PersonalDataBank | null;
