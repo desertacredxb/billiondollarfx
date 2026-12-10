@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import api from "../../lib/apiClient";
-import { buttonClass, cardClass, crmApi, crmError, fieldClass } from "../../lib/crm";
+import { buttonClass, cardClass, crmApi, crmError, fieldClass, type CountryDesk } from "../../lib/crm";
 
 type Source = { _id: string; count: number };
 
 type AgentOption = { id: string; name: string };
 type Limits = { perAgent: number; total: number };
 const fallbackLimits: Limits = { perAgent: 1000, total: 1000 };
-export default function LeadDistribution({ version, onSave }: { version: number; onSave: () => void }) {
+export default function LeadDistribution({ version, onSave, desk }: { version: number; onSave: () => void; desk?: CountryDesk }) {
   const [eligible, setEligible] = useState<AgentOption[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [source, setSource] = useState("");
@@ -25,9 +25,10 @@ export default function LeadDistribution({ version, onSave }: { version: number;
   useEffect(() => {
     const controller = new AbortController();
     setLoaded(false);
-    api.get<{ sources: Source[]; agents: AgentOption[]; limits?: Limits }>(crmApi + "/distributions/options", { signal: controller.signal })
+    api.get<{ sources: Source[]; agents: AgentOption[]; limits?: Limits; desk?: CountryDesk }>(crmApi + "/distributions/options", { params: { desk }, signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted) return;
+        if (data.desk !== desk) throw new Error("This desk’s assignment options are unavailable.");
         setSources(data.sources);
         setEligible(data.agents);
         setLimits(data.limits ?? fallbackLimits);
@@ -36,7 +37,7 @@ export default function LeadDistribution({ version, onSave }: { version: number;
       })
       .catch(err => { if (!controller.signal.aborted) setError(crmError(err, "Available sources could not be loaded.")); });
     return () => controller.abort();
-  }, [version]);
+  }, [desk, version]);
   const available = sources.filter(item => !source || item._id === source).reduce((sum, item) => sum + item.count, 0);
   const seats = selected.filter(id => eligible.some(agent => agent.id === id));
   const count = Number(quantity);
@@ -46,14 +47,14 @@ export default function LeadDistribution({ version, onSave }: { version: number;
   const planned = Math.min(count, available);
   async function assign() {
     if (submitting.current || !canSubmit) return;
-    const payload = JSON.stringify({ source, agents: seats, quantity: count });
+    const payload = JSON.stringify({ desk, source, agents: seats, quantity: count });
     const key = submission.current?.payload === payload ? submission.current.key : crypto.randomUUID();
     submission.current = { payload, key };
     submitting.current = true;
     setBusy(true); setError(""); setNotice("");
     try {
       const { data } = await api.post<{ assigned: number; counts: number[] }>(crmApi + "/distributions", {
-        source, agents: seats, quantity: count, requestId: key,
+        source, agents: seats, quantity: count, requestId: key, ...(desk && { desk }),
       });
       const details = seats.map((id, i) => (eligible.find(agent => agent.id === id)?.name || "Agent") + " " + data.counts[i]);
       setNotice(data.assigned + " of " + count + " assigned · " + details.join(", "));
@@ -81,6 +82,7 @@ export default function LeadDistribution({ version, onSave }: { version: number;
           <input type="checkbox" checked={seats.includes(agent.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids, agent.id] : ids.filter(id => id !== agent.id))} />{agent.name}
         </label>)}</div>
       </fieldset>
+      {loaded && !eligible.length && <p className="text-sm text-slate-300">No eligible agents for this desk.</p>}
       {loaded && <p className="text-sm text-slate-300">{available} available{validQuantity && planned > 0 && " · " + seats.map((id, index) =>
         (eligible.find(agent => agent.id === id)?.name || "Agent") + " " + (Math.floor(planned / seats.length) + Number(index < planned % seats.length))).join(", ")}</p>}
       {seats.length > 0 && <p id="bulk-assignment-limit" className="text-sm text-slate-300">

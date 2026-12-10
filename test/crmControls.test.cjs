@@ -24,11 +24,14 @@ function load(path, imports) {
 function find(tree, predicate) {
   if (Array.isArray(tree)) return tree.map(node => find(node, predicate)).find(Boolean);
   if (!tree?.props) return;
-  return predicate(tree) ? tree : find(tree.props.children, predicate);
+  if (predicate(tree)) return tree;
+  if ([calling.CallingProgress, calling.TeamCallingReport].includes(tree.type)) return find(tree.type(tree.props), predicate);
+  return find(tree.props.children, predicate);
 }
 
 const api = { get() {}, post() {} };
 const crm = load("../lib/crm.ts", { "./apiClient": api });
+const calling = load("../components/crm/CallingProgress.tsx", { "../../lib/crm": crm, "./AgentDialerForm": () => null });
 const financials = load("../components/ClientFinancials.tsx", { "../lib/apiClient": api });
 const LeadDetails = load("../components/crm/LeadDetails.tsx", { "../../lib/crm": crm, "../../lib/apiClient": api, "./WorkChat": () => null, "../ClientFinancials": financials }).default;
 const SalesTargets = () => null;
@@ -132,7 +135,8 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../components/crm/IbReferrals": () => null,
     "../../../../components/crm/LeadBoard": () => null,
     "../../../../components/crm/CallPay": () => null,
-    "../../../../components/crm/AgentDialerForm": () => null,
+    "../../../../components/crm/CallingProgress": calling,
+    "../../../../components/crm/CrmDesks": { CrmDeskNav: () => null, TeamDataBanks: () => null },
     "../../../../components/crm/CallingPeriod": () => null,
     "../../../../components/crm/SalesTargets": SalesTargets,
     "../../../../components/crm/LeadDistribution": () => null,
@@ -208,6 +212,18 @@ test("calling progress distinguishes a missing report from a reported zero or a 
   assert.equal(roster.unique.value, "4 / 150");
   assert.equal(roster.calls.value, "5");
   assert.match(roster.calls.detail, /1 of 2 agents/);
+});
+
+test("country calling cards keep the target visible while provider reports or staff are pending", () => {
+  const sriLanka = calling.CallingProgress({ desk: "sri_lanka", team: true, target: 90,
+    agents: [{ id: "caller", callTarget: 90, ready: 1, logged: 4, verified: 0, connected: 0, talkSeconds: 0 }] });
+  const metric = (view, label) => find(view, node => node.props.label === label).props;
+  assert.equal(metric(sriLanka, "Unique connected customers").detail, "Daily target 90");
+  assert.equal(metric(sriLanka, "Connected calls").value, "Awaiting Voiger reports");
+  assert.equal(metric(sriLanka, "Outcomes logged").value, "4");
+  const indonesia = calling.CallingProgress({ desk: "indonesia", agents: [], team: true, target: 90 });
+  assert.equal(metric(indonesia, "Unique connected customers").value, "0 / 0");
+  assert.equal(metric(indonesia, "Connected calls").detail, "No calling agents assigned.");
 });
 
 test("a calling team leader sees read-only member counts alongside their personal calling progress", async t => {

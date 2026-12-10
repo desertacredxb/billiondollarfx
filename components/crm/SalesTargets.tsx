@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import api from "../../lib/apiClient";
-import { cardClass, crmApi, crmError, dubaiDate } from "../../lib/crm";
+import { cardClass, crmApi, crmError, dubaiDate, type CountryDesk } from "../../lib/crm";
 
 type TargetRow = {
   id: string;
@@ -30,6 +30,7 @@ type SalesReport = {
   configured: boolean;
   fromMonth?: string;
   day: string;
+  desk?: CountryDesk;
   minDepositCents?: number;
   rateCents?: number;
   rows: TargetRow[];
@@ -47,7 +48,7 @@ function metric(value: number | null, kind: TargetRow["metric"]) {
   return kind === "usd" ? money(value) : numbers.format(value) + (value === 1 ? " FTD" : " FTDs");
 }
 
-export default function SalesTargets({ day, version, team }: { day: string; version: number; team: boolean }) {
+export default function SalesTargets({ day, version, team, desk }: { day: string; version: number; team: boolean; desk?: CountryDesk }) {
   const today = dubaiDate();
   const through = day > today ? today : day;
   const [report, setReport] = useState<SalesReport | null>(null);
@@ -61,7 +62,7 @@ export default function SalesTargets({ day, version, team }: { day: string; vers
       fetching = true;
       try {
         const { data } = await api.get<SalesReport>(crmApi + "/sales-targets", {
-          params: { day: through }, signal: controller.signal,
+          params: { day: through, desk }, signal: controller.signal,
         });
         if (!controller.signal.aborted) {
           setReport(data);
@@ -82,9 +83,9 @@ export default function SalesTargets({ day, version, team }: { day: string; vers
       controller.abort();
       if (interval !== null) window.clearInterval(interval);
     };
-  }, [through, today, version]);
+  }, [desk, through, today, version]);
 
-  const current = report?.day === through ? report : null;
+  const current = report?.day === through && report.desk === desk ? report : null;
   const currentError = error?.day === through ? error.message : null;
   if (current && !current.configured && !team && !currentError) return null;
   const teamTotals = team ? (["ftd", "usd"] as const).flatMap(kind => {
