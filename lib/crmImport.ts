@@ -182,14 +182,14 @@ export async function readCrmFile(file: File) {
   return { leads, outcomes };
 }
 
-export function* importBatches<T extends { row: number }>(rows: T[]) {
+export function* importBatches<T extends { row: number }>(rows: T[], { maxRows = 100, maxBytes = 64_000 } = {}) {
   const encoder = new TextEncoder();
   let batch: T[] = [];
   let bytes = 0;
   for (const row of rows) {
     const size = encoder.encode(JSON.stringify(row)).length + 1;
-    if (size > 64_000) throw new Error("Row " + row.row + " is too large. Shorten its note and retry.");
-    if (batch.length >= 100 || bytes + size > 64_000) {
+    if (size > maxBytes) throw new Error("Row " + row.row + " is too large. Shorten its note and retry.");
+    if (batch.length >= maxRows || bytes + size > maxBytes) {
       yield batch;
       batch = [];
       bytes = 0;

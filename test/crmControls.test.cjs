@@ -32,6 +32,7 @@ const crm = load("../lib/crm.ts", { "./apiClient": api });
 const financials = load("../components/ClientFinancials.tsx", { "../lib/apiClient": api });
 const LeadDetails = load("../components/crm/LeadDetails.tsx", { "../../lib/crm": crm, "../../lib/apiClient": api, "./WorkChat": () => null, "../ClientFinancials": financials }).default;
 const SalesTargets = () => null;
+const VoigerPhone = () => null;
 const lead = { id: "lead-1", leadId: "BDFX-test", name: "Fixture", phone: "+12025550101", status: "new", source: "COMEXFOREX" };
 
 test("agent work queue offers email editing and explicit outcomes before advancing", () => {
@@ -136,6 +137,7 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
     "../../../../components/crm/SalesTargets": SalesTargets,
     "../../../../components/crm/LeadDistribution": () => null,
     "../../../../components/crm/BrowserPhone": () => null,
+    "../../../../components/crm/VoigerPhone": VoigerPhone,
     "../../../../components/crm/CallAssistant": () => null,
     "../../../../components/crm/OwnerChannels": () => null,
     "../../../../components/crm/IbReportDirectory": () => null,
@@ -155,6 +157,21 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
   async function loadOverview() { effects[2](); await new Promise(setImmediate); }
   return { render, loadRows, loadOverview, select, click, requests, reads };
 }
+
+test("Voiger appears only in the Sri Lanka agent calling workspace", async t => {
+  const oldWindow = global.window, oldDocument = global.document;
+  global.window = { setInterval() {}, clearInterval() {} };
+  global.document = { hidden: false };
+  t.after(() => { global.window = oldWindow; global.document = oldDocument; });
+  const caller = { role: "manager", permissions: ["crm"], email: "caller@example.test" };
+  const owner = { role: "owner" };
+  for (const [session, desk, visible] of [[caller, "sri_lanka", true], [caller, null, false], [owner, "sri_lanka", false]]) {
+    const page = crmPageHarness(session, { desk });
+    page.render();
+    await page.loadOverview();
+    assert.equal(Boolean(find(page.render(), node => node.type === VoigerPhone)), visible);
+  }
+});
 
 test("calling progress distinguishes a missing report from a reported zero or a partial team total", async t => {
   const oldWindow = global.window, oldDocument = global.document;
