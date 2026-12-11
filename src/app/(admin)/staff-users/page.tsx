@@ -3,6 +3,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import api from "../../../../lib/apiClient";
 import { managerPermissions, type AdminPermission } from "../../../../lib/adminAccess";
 import { useAdminSession } from "../../../../lib/adminSession";
+import CrmStaffDrafts from "../../../../components/CrmStaffDrafts";
 
 import AgentDialerForm, { type AgentLine } from "../../../../components/crm/AgentDialerForm";
 
@@ -68,6 +69,7 @@ export default function StaffUsers() {
     <header><h1 className="text-3xl font-semibold">{owner ? "Staff users" : "CRM team"}</h1><p className="mt-2 max-w-3xl leading-7 text-slate-300">{owner ? "Give each staff member their own login and select their permissions." : "Create CRM agents, manage their accounts and assign their 9ance lines."} Staff verify their own email and set their password at first sign-in.</p></header>
     {error && <p role="alert" className="rounded-lg border border-red-500/40 bg-red-950/30 p-4">{error}</p>}
     {message && <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-4">{message}</p>}
+    <CrmStaffDrafts onActivated={load} />
     <div className="grid items-start gap-7 xl:grid-cols-[minmax(0,1fr)_380px]">
       <section className="min-w-0 rounded-xl border border-slate-700 bg-[#101827] p-5"><h2 className="text-xl font-semibold">{owner ? "Administrator accounts" : "CRM agents"}</h2><p className="mt-2 text-sm text-slate-400">Disabling a manager or changing permissions invalidates their sessions and pending sign-in codes.</p>
         {owner && <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={archived} disabled={busy}
