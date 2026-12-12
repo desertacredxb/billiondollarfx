@@ -37,6 +37,7 @@ export default function RootLayout({
           name="google-site-verification"
           content="qNVog24IqS13Q1uSqt3IzAtphrvW9-G5BXJ_eKf-p5E"
         />
+        <meta name="facebook-domain-verification" content="gbaaxfbwdsa855dfube2labbras4t7" />
         <link rel="icon" href="/favicon.ico" />
 
         <style>{`
