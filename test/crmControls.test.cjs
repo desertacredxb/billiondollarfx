@@ -329,6 +329,10 @@ test("calling progress distinguishes a missing report from a reported zero or a 
   const noPickup = await cards([{ ...agent, providerReported: true }]);
   assert.equal(noPickup.calls.value, "0");
   assert.equal(noPickup.unique.value, "0 / 90");
+  const shortPickup = await cards([{ ...agent, providerReported: true, connected: 1, talkSeconds: 39 }]);
+  assert.equal(shortPickup.calls.value, "1");
+  assert.equal(shortPickup.unique.value, "0 / 90");
+  assert.match(shortPickup.unique.detail, /At least 40 seconds of talk time/);
   const partial = await cards([agent, { ...agent, id: "other", connected: 5, uniqueConnected: 4 }], { role: "owner" });
   assert.equal(partial.calls.value, "5");
   assert.match(partial.calls.detail, /1 of 2 agents/);

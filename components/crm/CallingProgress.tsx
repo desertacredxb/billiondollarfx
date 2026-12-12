@@ -40,7 +40,7 @@ export function CallingProgress({ agents, activityAgents = agents, target, desk,
   const logged = activityAgents.reduce((sum, agent) => sum + agent.logged, 0);
   return <section aria-label="Calling progress" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
     <Metric label="Unique connected customers" value={hasUnique || emptyTeam ? number.format(unique) + " / " + dailyTarget : waiting}
-      detail={hasUnique ? "Each customer counts once per agent per day." : "Daily target " + dailyTarget} />
+      detail={hasUnique ? "At least 40 seconds of talk time. One per customer per agent per Dubai day." : "Daily target " + dailyTarget} />
     <Metric label="Ready leads and callbacks" value={number.format(ready)} />
     <Metric label="Outcomes logged" value={number.format(logged)} />
     <Metric label="Connected calls" value={reported.length ? number.format(connected) : waiting} detail={detail} />
