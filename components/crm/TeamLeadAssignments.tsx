@@ -1,13 +1,15 @@
 import { FinancialCells, FinancialHeaders, useClientFinancials } from "../ClientFinancials";
 import { useEffect, useState } from "react";
 import api from "../../lib/apiClient";
-import { cardClass, crmApi, crmError, fieldClass, secondaryClass } from "../../lib/crm";
+import { cardClass, crmApi, crmError, fieldClass, secondaryClass, type CountryDesk } from "../../lib/crm";
 import { AssignmentSelect, type AssignmentAgent } from "./UserAssignments";
 
 type Row = { id: string; leadId: string; name?: string; phone: string; assignedTo: string | null };
-type Page = { rows: Row[]; agents: AssignmentAgent[]; total: number; limit: number };
+type Page = { rows: Row[]; agents: AssignmentAgent[]; total: number; limit: number; desk?: CountryDesk };
 
-export default function TeamLeadAssignments({ initialSearch, onSaved }: { initialSearch: string; onSaved: () => void }) {
+export default function TeamLeadAssignments({ initialSearch, onSaved, desk, version = 0 }: {
+  initialSearch: string; onSaved: () => void; desk?: CountryDesk; version?: number;
+}) {
   const [input, setInput] = useState(initialSearch);
   const [search, setSearch] = useState(initialSearch);
   const [agent, setAgent] = useState("");
@@ -17,22 +19,23 @@ export default function TeamLeadAssignments({ initialSearch, onSaved }: { initia
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState("");
-  const figures = useClientFinancials("leads", data?.rows.map(row => row.id) || [], revision);
+  const figures = useClientFinancials("leads", desk ? [] : data?.rows.map(row => row.id) || [], revision);
   const reload = () => setRevision(value => value + 1);
   useEffect(() => {
     const ctrl = new AbortController();
     setError(""); setData(undefined);
-    api.get<Page>(crmApi + "/lead-assignments", { params: { page, agent, search }, signal: ctrl.signal })
+    api.get<Page>(crmApi + "/lead-assignments", { params: { page, agent, search, desk }, signal: ctrl.signal })
       .then(({ data }) => {
         if (ctrl.signal.aborted) return;
+        if (data.desk !== desk) throw new Error("This desk’s lead assignments are unavailable.");
         const last = Math.max(1, Math.ceil(data.total / data.limit));
         if (page > last) { setPage(last); return; }
         setData(data); setAgents(data.agents);
       }).catch(e => { if (!ctrl.signal.aborted) setError(crmError(e, "Lead assignments could not load.")); });
     return () => ctrl.abort();
-  }, [page, agent, search, revision]);
-  return <section id="team-lead-assignments" className={cardClass + " scroll-mt-4"} aria-label="Team lead assignments">
-    <h2 className="text-lg font-semibold">Team lead assignments</h2>
+  }, [page, agent, search, desk, revision, version]);
+  return <section id="team-lead-assignments" className={cardClass + " scroll-mt-4"} aria-labelledby="team-lead-assignment-title">
+    <h2 id="team-lead-assignment-title" className="text-lg font-semibold">{desk ? "Transfer leads" : "Team lead assignments"}</h2>
     <form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); setPage(1); setSearch(input.trim()); }}>
       <label>Search leads<input className={fieldClass} maxLength={80} value={input} placeholder="Name, phone or lead ID" onChange={e => setInput(e.target.value)} /></label>
       <button className={secondaryClass}>Search</button>
@@ -43,11 +46,11 @@ export default function TeamLeadAssignments({ initialSearch, onSaved }: { initia
     {notice && <p role="status" className="text-emerald-300">{notice}</p>}
     {error ? <p role="alert">{error} <button className="underline" onClick={reload}>Retry</button></p> : !data ? <p>Loading leads…</p> :
       data.rows.length ? <><div className="overflow-x-auto"><table className="w-full text-left text-sm">
-        <thead><tr><th className="p-2">Lead</th><th className="p-2">Phone</th><FinancialHeaders /><th className="p-2">Assigned to</th></tr></thead>
+        <thead><tr><th className="p-2">Lead</th><th className="p-2">Phone</th>{!desk && <FinancialHeaders />}<th className="p-2">Assigned to</th></tr></thead>
         <tbody>{data.rows.map(row => <tr key={row.id} className="border-t border-slate-700">
           <th scope="row" className="p-2">{row.name || row.leadId}{row.name && <small className="block font-normal">{row.leadId}</small>}</th>
-          <td className="p-2">{row.phone}</td><FinancialCells row={figures[row.id]} /><td className="p-2"><AssignmentSelect current={row.assignedTo} agents={agents} reload={reload} save={async next => {
-            await api.patch(crmApi + "/leads/" + row.id + "/assignment", { previous: row.assignedTo, agent: next });
+          <td className="p-2">{row.phone}</td>{!desk && <FinancialCells row={figures[row.id]} />}<td className="p-2"><AssignmentSelect current={row.assignedTo} agents={agents} reload={reload} save={async next => {
+            await api.patch(crmApi + "/leads/" + row.id + "/assignment", { previous: row.assignedTo, agent: next, ...(desk && { desk }) });
             setNotice("Assigned " + (row.name || row.leadId) + " to " + agents.find(a => a.id === next)?.name + ".");
             reload(); onSaved();
           }} /></td></tr>)}</tbody>
