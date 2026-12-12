@@ -1,6 +1,8 @@
 "use client";
 import IdentityReadinessNotice from "../../../components/IdentityReadinessNotice";
 import { trackConversion } from "../../../lib/analytics";
+import { metaLeadContext, trackMetaLead } from "../../../lib/metaLead";
+import MetaLeadNotice from "../../../components/MetaLeadNotice";
 import MarketingVideo from "../../../components/MarketingVideo";
 import { announceBuddyIssue, registrationBuddyIssue } from "../../../lib/bdfxBuddy";
 
@@ -206,7 +208,8 @@ export default function SignUpPage() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: formData.email, otp, ...(registrationToken ? { registrationToken } : {}) }),
+          body: JSON.stringify({ email: formData.email, otp, metaLead: metaLeadContext(),
+            ...(registrationToken ? { registrationToken } : {}) }),
         },
       );
 
@@ -224,6 +227,7 @@ export default function SignUpPage() {
       if (typeof data.token !== "string" || !data.token) return setFeedback({ success: false, text: "Verification is not complete. Please try again." });
 
       trackConversion("sign_up");
+      trackMetaLead(data.metaLeadId);
       setRegistrationToken("");
       setOtp("");
 
@@ -510,6 +514,7 @@ export default function SignUpPage() {
             >
               {loading ? "Processing..." : !registrationOptions && !optionsError ? "Loading..." : "SIGN UP"}
             </button>
+            <MetaLeadNotice className="text-center md:col-span-2" />
             <Button
               text="BACK TO LOGIN"
               onClick={handelredirect}
@@ -547,6 +552,7 @@ export default function SignUpPage() {
                 {loading ? "Verifying..." : step === "mobile" ? "VERIFY MOBILE" : "VERIFY EMAIL"}
               </button>
             </div>
+            <MetaLeadNotice className="text-center" />
             {registrationToken && <button type="button" onClick={resendCode} disabled={loading || resendCooldown > 0} className="text-sm text-[#e3c569] underline disabled:opacity-50">
               {resendCooldown ? `Resend code in ${resendCooldown}s` : `Resend ${step === "mobile" ? "WhatsApp" : "email"} code`}
             </button>}
