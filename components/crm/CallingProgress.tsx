@@ -65,7 +65,7 @@ function AgentRow({ agent, target, desk, editable, onSave }: {
     <td className="px-3 py-3 tabular-nums">{unique ?? "—"} / {target}</td>
     <td className="px-3 py-3 tabular-nums">{unique === undefined ? "—" : Math.max(0, target - unique)}</td>
     <td className="px-3 py-3 tabular-nums">{reported ? agent.connected : "—"}</td>
-    <td className="px-3 py-3 tabular-nums">{reported ? Math.floor(agent.talkSeconds / 60) + "m " + agent.talkSeconds % 60 + "s" : "—"}</td>
+    <td className="px-3 py-3 tabular-nums">{reported && agent.talkTimeAvailable !== false ? Math.floor(agent.talkSeconds / 60) + "m " + agent.talkSeconds % 60 + "s" : "—"}</td>
     <td className="px-3 py-3 tabular-nums">{agent.overdue ?? 0}</td>
     <td className="px-3 py-3">
       <p>{desk === "sri_lanka" ? "Voiger" : desk === "indonesia" ? "Dialer setup pending" :
