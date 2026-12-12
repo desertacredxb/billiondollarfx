@@ -18,6 +18,7 @@ export const managerPermissions = {
   crm_staff: "CRM IT Manager · manage agents and 9ance dialers",
   crm_team: "CRM Team Report · call counts and member status",
   crm_sales_team: "CRM Team Sales · targets, deposits, FTDs and incentives",
+  crm_sri_lanka_reports: "CRM Sri Lanka · read-only calling and sales reports",
   portal_approval: "Approve client portal sign-in",
   trading_approval: "Approve client KYC and trading verification",
 } as const;
@@ -31,7 +32,8 @@ const routes: Record<string, AdminPermission | "owner"> = {
 };
 export function canAccessAdminPath(session: AdminSession, path: string) {
   if (session.role === "owner") return true;
-  const section = path.split("/")[1];
+  const [, section, page] = path.split(/[?#]/)[0].split("/");
+  if (section === "crm" && page === "sri-lanka") return session.permissions.includes("crm_sri_lanka_reports");
   if (section === "IB" && session.permissions.includes("ib_approval")) return true;
   if (section === "users" && session.permissions.includes("client_balances")) return true;
   if (section === "crm" && (session.permissions.includes("crm_view") || session.permissions.includes("crm_team"))) return true;
@@ -52,5 +54,6 @@ export function crmDataLinks(session: AdminSession | null) {
 export function adminHome(session: AdminSession) {
   if (session.role === "owner") return "/adminDashboard";
   if (crmDataLinks(session).length) return "/crm";
-  return Object.keys(routes).map(path => `/${path}`).find(path => canAccessAdminPath(session, path)) || "/admin-login";
+  return Object.keys(routes).map(path => `/${path}`).find(path => canAccessAdminPath(session, path)) ||
+    (canAccessAdminPath(session, "/crm/sri-lanka") ? "/crm/sri-lanka" : "/admin-login");
 }

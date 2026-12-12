@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import api from "../../lib/apiClient";
+import { canAccessAdminPath } from "../../lib/adminAccess";
 import { useAdminSession } from "../../lib/adminSession";
 import { useDubaiCallingDate } from "../../lib/useDubaiCallingDate";
 import { buttonClass, cardClass, countryDesks, crmApi, crmError, fieldClass, secondaryClass, STATUS_LABELS,
@@ -33,6 +34,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
   const session = useAdminSession();
   const owner = session?.role === "owner";
   const { name, slug } = countryDesks[country];
+  const canView = owner || (!!session && country === "sri_lanka" && canAccessAdminPath(session, "/crm/" + slug));
   const deskApi = crmApi + "/" + slug;
   const [desk, setDesk] = useState<Desk | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -58,7 +60,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
   const refreshDesk = () => setRefresh(value => value + 1);
 
   useEffect(() => {
-    if (!owner) return;
+    if (!canView) return;
     const controller = new AbortController();
     let reading = false;
     async function load() {
@@ -83,7 +85,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", load);
     };
-  }, [owner, session?.email, country, day, today, name, refresh]);
+  }, [canView, session?.email, country, day, today, name, refresh]);
 
   useEffect(() => {
     if (!owner) return;
@@ -156,7 +158,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
     }
   }
 
-  if (!owner) return <p className="text-sm text-slate-300">Owner access is required to manage the {name} desk.</p>;
+  if (!canView) return <p className="text-sm text-slate-300">Access to the {name} desk is required.</p>;
 
   return <div className="mx-auto max-w-[1450px] space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -168,7 +170,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
         <button type="button" onClick={refreshDesk} aria-label="Refresh CRM report" className={secondaryClass}><RefreshCw size={18} /></button>
       </div>
     </header>
-    <CrmDeskNav current={country} />
+    {owner && <CrmDeskNav current={country} />}
     {calling ? <>
       <CallingProgress agents={agents} activityAgents={calling.agents} target={calling.target} desk={country} team />
       <CallingRefreshStatus day={day} checkedAt={checkedAt} delayed={!!overviewError} />
@@ -177,6 +179,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
     {overviewError && <p role="status" className="text-sm text-amber-200">{overviewError}</p>}
     <CallingPeriod day={day} today={today} version={refresh} desk={country} team />
     <SalesTargets day={day} version={refresh} desk={country} team />
+    {owner && <>
     <section id="team-data" className={cardClass + " scroll-mt-20"} aria-labelledby="desk-team-data">
       <h2 id="desk-team-data" className="text-lg font-semibold">Team Data Bank</h2>
       <TeamDataBanks version={refresh} />
@@ -251,5 +254,6 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
         </nav>}
       </section>
     </> : !error && <p role="status" className="text-sm text-slate-300">Loading {name} desk…</p>}
+    </>}
   </div>;
 }

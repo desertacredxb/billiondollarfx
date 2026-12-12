@@ -194,6 +194,47 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
   return { render, loadRows, loadOverview, select, click, requests, reads };
 }
 
+test("Sri Lanka report viewers load scoped reports without opening the owner lead tools", async t => {
+  const oldWindow = global.window, oldDocument = global.document;
+  global.window = { setInterval() {}, clearInterval() {} };
+  global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  t.after(() => { global.window = oldWindow; global.document = oldDocument; });
+  let cursor, effects;
+  const state = [], requests = [];
+  const CallingPeriod = () => null;
+  const { default: CountryCrmDesk } = load("../components/crm/CountryCrmDesk.tsx", {
+    react: {
+      useState(initial) {
+        const index = cursor++;
+        if (!(index in state)) state[index] = initial;
+        return [state[index], value => { state[index] = typeof value === "function" ? value(state[index]) : value; }];
+      },
+      useEffect(effect) { effects.push(effect); },
+    },
+    "../../lib/adminAccess": load("../lib/adminAccess.ts", {}),
+    "../../lib/adminSession": { useAdminSession: () => ({ role: "manager", permissions: ["crm_sri_lanka_reports"] }) },
+    "../../lib/useDubaiCallingDate": { useDubaiCallingDate: () => ({ day: "2026-12-12", today: "2026-12-12", setDay() {} }) },
+    "../../lib/apiClient": { async get(url, { params }) { requests.push({ url, params }); return { data: { ...params, target: 90, agents: [] } }; } },
+    "../../lib/crm": crm,
+    "../../lib/crmImport": {},
+    "./CallingProgress": { ...calling, CallingRefreshStatus: () => null },
+    "./CallingPeriod": CallingPeriod,
+    "./SalesTargets": SalesTargets,
+    "./CrmDesks": { CrmDeskNav: () => null, TeamDataBanks: () => null },
+    "./LeadDistribution": () => null,
+  });
+  const render = country => { cursor = 0; effects = []; return CountryCrmDesk({ country }); };
+  render("sri_lanka");
+  for (const effect of effects) effect();
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, [{ url: crm.crmApi + "/overview", params: { day: "2026-12-12", desk: "sri_lanka" } }]);
+  const view = render("sri_lanka");
+  assert.equal(find(view, node => node.type === CallingPeriod).props.team, true);
+  assert.equal(find(view, node => node.type === SalesTargets).props.desk, "sri_lanka");
+  assert.doesNotMatch(renderToStaticMarkup(view), /Team Data Bank|Desk agent|Import Sri Lanka leads|Search leads/);
+  assert.match(renderToStaticMarkup(render("indonesia")), /Access to the Indonesia desk is required/);
+});
+
 test("Voiger appears only in the Sri Lanka agent calling workspace", async t => {
   const oldWindow = global.window, oldDocument = global.document;
   global.window = { setInterval() {}, clearInterval() {} };
