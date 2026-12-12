@@ -130,6 +130,7 @@ export default function AdminSidebar({ onClose }: { onClose?: () => void }) {
           />
           {pathname === "/crm" && ibSection ? <a href="#calling" onClick={onClose} className="flex items-center gap-3 rounded-md px-4 py-2 text-sm hover:bg-[#1e293b]"><Briefcase size={18} />CRM</a> :
             <NavLink href="/crm" label="CRM" icon={Briefcase} pathname={pathname} />}
+          {session?.role === "manager" && <NavLink href="/crm/sri-lanka" label="CRM Sri Lanka" icon={Briefcase} pathname={pathname} />}
           <NavLink href="/trading-approvals" label="KYC approvals" icon={Users} pathname={pathname} />
           <NavLink href="/portal-approvals" label="Portal approvals" icon={Users} pathname={pathname} />
           <NavLink href="/enquiries" label="Enquiries" icon={MessageSquare} pathname={pathname} />
