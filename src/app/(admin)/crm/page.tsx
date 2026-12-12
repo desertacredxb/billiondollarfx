@@ -334,8 +334,10 @@ export default function CrmPage() {
   const dialVoiger: BrowserDial = async target => {
     if (!("leadId" in target)) throw new Error("Choose one of your assigned Sri Lanka leads.");
     if (!voiger.current) throw new Error("The Voiger dialer is loading.");
-    const { data } = await api.post<{ phone: string }>(crmApi + "/voiger/dial-number", { leadId: target.leadId });
-    await voiger.current.dial(data.phone);
+    await voiger.current.dial(async () => {
+      const { data } = await api.post<{ phone: string; trackingId?: string }>(crmApi + "/voiger/dial-number", { leadId: target.leadId });
+      return data;
+    });
   };
   const browserDial: BrowserDial | undefined = usesVoiger ? dialVoiger : sipUser ? async target => {
     if (!headset.current) throw new Error("The CRM headset is loading.");

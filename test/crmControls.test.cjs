@@ -260,6 +260,50 @@ test("Voiger appears only in the Sri Lanka agent calling workspace", async t => 
   }
 });
 
+test("Voiger waits for the trusted frame handshake and uses the CRM-issued call reference", async t => {
+  const origin = "https://app.voiger.io";
+  const sent = [];
+  const frame = { postMessage(message, target) { assert.equal(target, origin); sent.push(message); } };
+  const effects = [];
+  const controls = { current: null };
+  let listen;
+  let refs = 0;
+  let states = 0;
+  let stop;
+  const originalWindow = global.window;
+  global.window = { addEventListener(_event, handler) { listen = handler; }, removeEventListener() {} };
+  t.after(() => { stop?.(); global.window = originalWindow; });
+  const { default: Phone } = load("../components/crm/VoigerPhone.tsx", {
+    react: {
+      useEffect(effect) { effects.push(effect); },
+      useImperativeHandle(ref, get) { ref.current = get(); },
+      useRef() { return { current: refs++ === 0 ? { contentWindow: frame } : null }; },
+      useState(initial) { return [states++ === 0 ? 1 : initial, () => {}]; },
+    },
+    "../../lib/crm": crm,
+  });
+  Phone({ controls, hidden: false });
+  stop = effects[1]();
+  const reply = (command, source = frame) => listen({ origin, source,
+    data: { type: "reply", id: command.id, status: "success", data: null } });
+  const prepare = async () => ({ phone: "+94771234567", trackingId: "00000000-1111-4222-8333-444444444446" });
+  assert.equal(sent[0].action, "initialize");
+  reply(sent[0], {});
+  await assert.rejects(controls.current.dial(prepare), /Sign in/);
+  assert.equal(sent.length, 1);
+  reply(sent[0]);
+  await new Promise(setImmediate);
+  assert.equal(sent[1].action, "subscribe");
+  reply(sent[1]);
+  await new Promise(setImmediate);
+  const call = controls.current.dial(prepare);
+  await new Promise(setImmediate);
+  assert.equal(sent[2].action, "dial");
+  assert.deepEqual(sent[2].data, { phone: "+94771234567", tracking_id: "00000000-1111-4222-8333-444444444446" });
+  reply(sent[2]);
+  await call;
+});
+
 test("calling progress distinguishes a missing report from a reported zero or a partial team total", async t => {
   const oldWindow = global.window, oldDocument = global.document;
   global.window = { setInterval() {}, clearInterval() {} };

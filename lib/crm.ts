@@ -74,6 +74,7 @@ export type Agent = {
   verified: number;
   connected: number;
   talkSeconds: number;
+  talkTimeAvailable?: boolean;
 };
 
 export type DataBankSummary = {

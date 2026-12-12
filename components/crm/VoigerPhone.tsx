@@ -6,13 +6,14 @@ import { cardClass, secondaryClass } from "../../lib/crm";
 const origin = "https://app.voiger.io";
 const connectionHelp = "Sign in to the Sri Lanka workspace in Voiger, then retry the connection.";
 
-type Reply = { type: "reply"; id: string; status: "success" | "error"; error?: { code?: string } };
+type Reply = { type: "reply"; id: string; status: "success" | "error"; data?: unknown; error?: { code?: string } };
 type CallEvent = { type: "event"; module: string; event: string; data?: { tracking_id?: string } };
 type Command =
   | { module: "integrations"; action: "initialize"; data: Record<string, never> }
   | { module: "live_calls"; action: "subscribe"; data: Record<string, never> }
   | { module: "live_calls"; action: "dial"; data: { phone: string; tracking_id: string } };
-export type VoigerControls = { dial: (phone: string) => Promise<void> };
+type PreparedDial = { phone: string; trackingId?: string };
+export type VoigerControls = { dial: (prepare: () => Promise<PreparedDial>) => Promise<void> };
 
 const callStatus: Record<string, string> = {
   connecting: "Connecting the call…",
@@ -31,9 +32,9 @@ export default function VoigerPhone({ controls, hidden }: { controls: Ref<Voiger
   const [call, setCall] = useState("");
 
   useImperativeHandle(controls, () => ({
-    async dial(phone) {
+    async dial(prepare) {
       if (!connectedDial.current) throw new Error(connectionHelp);
-      await connectedDial.current(phone);
+      await connectedDial.current(prepare);
     },
   }), []);
 
@@ -73,20 +74,25 @@ export default function VoigerPhone({ controls, hidden }: { controls: Ref<Voiger
           replies.delete(id);
           resolve(reply);
         };
-        const timeout = setTimeout(() => finish(null), 6000);
+        const timeout = setTimeout(() => finish(null), 15_000);
         replies.set(id, finish);
         target?.postMessage({ v: 1, type: "command", id, ...command }, origin);
       });
     }
 
-    async function dial(phone: string) {
+    async function dial(prepare: () => Promise<PreparedDial>) {
       if (sending || tracking) throw new Error("Finish the current Voiger call before starting another.");
       sending = true;
-      const id = crypto.randomUUID();
-      tracking = id;
-      setCall("Sending call to Voiger…");
-      const reply = await send({ module: "live_calls", action: "dial", data: { phone, tracking_id: id } });
-      sending = false;
+      let reply: Reply | null;
+      try {
+        const { phone, trackingId } = await prepare();
+        if (stopped) throw new Error("Voiger reloaded. Retry after it reconnects.");
+        tracking = trackingId || crypto.randomUUID();
+        setCall("Sending call to Voiger…");
+        reply = await send({ module: "live_calls", action: "dial", data: { phone, tracking_id: tracking } });
+      } finally {
+        sending = false;
+      }
       if (stopped) throw new Error("Voiger reloaded. Check the dialer for the call status.");
       if (reply?.status === "success") {
         setCall(current => current === "Sending call to Voiger…" ? "Call requested in Voiger." : current);
@@ -102,12 +108,12 @@ export default function VoigerPhone({ controls, hidden }: { controls: Ref<Voiger
     }
 
     async function connect(timeouts = 0) {
-      const reply = await send({ module: "integrations", action: "initialize", data: {} });
+      let reply = await send({ module: "integrations", action: "initialize", data: {} });
       if (stopped) return;
-      if (reply?.status === "success") {
-        const subscription = await send({ module: "live_calls", action: "subscribe", data: {} });
+      if (reply?.status === "success" && reply.data === null) {
+        reply = await send({ module: "live_calls", action: "subscribe", data: {} });
         if (stopped) return;
-        if (subscription?.status === "success") {
+        if (reply?.status === "success") {
           connectedDial.current = dial;
           setConnection("Voiger connected");
           setNeedsRetry(false);
@@ -116,9 +122,9 @@ export default function VoigerPhone({ controls, hidden }: { controls: Ref<Voiger
       }
       if (reply?.error?.code === "unauthenticated" || reply?.error?.code === "not_ready") {
         setConnection("Sign in to the Sri Lanka workspace in the dialer.");
-        retryTimer = setTimeout(() => void connect(), 2000);
+        setNeedsRetry(true);
       } else if (!reply && timeouts < 2) {
-        retryTimer = setTimeout(() => void connect(timeouts + 1), 300);
+        retryTimer = setTimeout(() => void connect(timeouts + 1), 400 * 2 ** timeouts);
       } else {
         setConnection("Voiger connection pending. Sign in and check that Voiger allows this CRM address.");
         setNeedsRetry(true);
