@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent } from "react";
 import type { ChatLanguage } from "../../lib/supportChat";
 import type { ChatContact } from "../../lib/supportChatSession";
 import { chatSessionCopy } from "../../lib/chatSessionCopy";
+import MetaLeadNotice from "../MetaLeadNotice";
 export default function ChatContactForm({ language, submit }: { language: ChatLanguage; submit: (language: ChatLanguage, details: ChatContact) => Promise<void> }) {
   const copy = chatSessionCopy[language], id = useId();
   const [busy, setBusy] = useState(false), [sent, setSent] = useState(false), [error, setError] = useState("");
@@ -23,5 +24,6 @@ export default function ChatContactForm({ language, submit }: { language: ChatLa
     <label className="flex items-start gap-2 text-xs leading-5"><input name="consent" type="checkbox" required className="mt-1 shrink-0" />{copy.consent}</label>
     {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
     <button type="submit" disabled={busy} className="rounded-lg bg-[#d6b659] px-3 py-2 text-sm font-semibold text-black disabled:opacity-50">{busy ? copy.saving : copy.submit}</button>
+    <MetaLeadNotice />
   </form>;
 }

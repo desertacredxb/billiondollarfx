@@ -26,5 +26,6 @@ export async function supportChatRequest(path: string, payload: object, capabili
       const error = await response.json().catch(() => ({}));
       throw Object.assign(new Error(typeof error.message === "string" && error.message.length < 300 ? error.message : "Unable to save this support request."), { status: response.status });
     }
+    return response;
   } finally { clearTimeout(timer); }
 }

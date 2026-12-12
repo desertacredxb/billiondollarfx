@@ -2,6 +2,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { ChatLanguage, TopicId } from "../../lib/supportChat";
 import { chatEvent, newChatCapability, supportChatRequest, type ChatCapability, type ChatContact, type ChatEventType } from "../../lib/supportChatSession";
+import { metaLeadContext, trackMetaLead } from "../../lib/metaLead";
 export function useSupportChatSession() {
   const [status, setStatus] = useState<"idle" | "starting" | "saved" | "error">("idle");
   const [warning, setWarning] = useState(false);
@@ -40,7 +41,9 @@ export function useSupportChatSession() {
     const capability = await start(language);
     await queue.current;
     if (active.current !== capability) throw new Error("Session saving stopped.");
-    await supportChatRequest(`/sessions/${capability.id}/contact`, details, capability);
+    const response = await supportChatRequest(`/sessions/${capability.id}/contact`, { ...details, metaLead: metaLeadContext() }, capability);
+    const result = await response.json().catch(() => null);
+    trackMetaLead(result?.metaLeadId);
   }, [start]);
   return { status, warning, start, stop, record, contact };
 }

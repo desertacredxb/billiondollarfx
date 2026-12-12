@@ -8,7 +8,27 @@ process.env.NEXT_PUBLIC_GA4_ENABLED = "true";
 process.env.NEXT_PUBLIC_GA4_MEASUREMENT_ID = "G-TEST123456";
 const { validateTicket } = require("../lib/supportForms.ts");
 const { analyticsConsentKey, landingAttribution, publicAnalyticsPaths, publicBlogPath, trackConversion } = require("../lib/analytics.ts");
+const { metaLeadContext, trackMetaLead } = require("../lib/metaLead.ts");
 if (originalLoader) require.extensions[".ts"] = originalLoader; else delete require.extensions[".ts"];
+test("Meta Lead uses the server event ID and passes only sanitized attribution", t => {
+  const calls = [];
+  const origin = "https://www.billiondollarfx.com";
+  const eventId = "11111111-1111-4111-8111-111111111111";
+  t.after(() => { delete global.window; delete global.document; delete global.localStorage; });
+  global.window = { location: { origin, href: origin + "/contact?utm_source=facebook&email=private@example.invalid&fbclid=click-id#extra" },
+    fbq: (...args) => calls.push(args) };
+  global.localStorage = { getItem: () => null };
+  global.document = { cookie: "unrelated=secret; _fbp=fb.1.1234567890123.123; _fbc=fb.1.1234567890123.click-id" };
+  assert.deepEqual(metaLeadContext(), { sourceUrl: origin + "/contact", fbclid: "click-id",
+    fbp: "fb.1.1234567890123.123", fbc: "fb.1.1234567890123.click-id" });
+  trackMetaLead(undefined);
+  trackMetaLead(eventId);
+  assert.deepEqual(calls, [["trackSingle", "1540772317959852", "Lead", {}, { eventID: eventId }]]);
+  global.localStorage = { getItem: key => key === analyticsConsentKey ? "denied" : null };
+  assert.equal(metaLeadContext(), undefined);
+  trackMetaLead(eventId);
+  assert.equal(calls.length, 1);
+});
 test("support fields reject whitespace, invalid categories and excessive input while accepting trimmed client text", () => {
   assert.deepEqual(validateTicket({ category: "MT5 Support", subject: " Help with MT5 ", description: " Connection is failing. " }), {});
   const errors = validateTicket({ category: "invented", subject: "   ", description: "x".repeat(5001) });

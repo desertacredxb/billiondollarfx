@@ -3,8 +3,10 @@
 import { FormEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { trackConversion } from "../../../lib/analytics";
+import { metaLeadContext, trackMetaLead } from "../../../lib/metaLead";
 import Navbar from "../../../components/Navbar";
 import Footer from "../../../components/Footer";
+import MetaLeadNotice from "../../../components/MetaLeadNotice";
 import { authenticatedFetch } from "../../../lib/apiClient";
 import { countriesData } from "@/data/IsoCode";
 
@@ -29,11 +31,13 @@ export default function ContactPage() {
       const params = new URLSearchParams(location.search);
       const response = await authenticatedFetch(`${process.env.NEXT_PUBLIC_API_BASE}/api/enquiries`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, requestId: requestId.current, campaign: { source: params.get("utm_source"), medium: params.get("utm_medium"), campaign: params.get("utm_campaign") } }),
+        body: JSON.stringify({ ...form, requestId: requestId.current, metaLead: metaLeadContext(),
+          campaign: { source: params.get("utm_source"), medium: params.get("utm_medium"), campaign: params.get("utm_campaign") } }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Unable to send your enquiry. Please try again.");
       trackConversion("generate_lead");
+      trackMetaLead(result.metaLeadId);
       setFeedback({ success: true, text: `${result.message} Reference: ${result.reference}` });
       setForm(empty);
       requestId.current = "";
@@ -68,6 +72,7 @@ export default function ContactPage() {
           <label className="flex items-start gap-3 text-sm text-slate-300"><input type="checkbox" checked={form.marketingConsent} onChange={event => setForm(value => ({ ...value, marketingConsent: event.target.checked }))} className="mt-1" /><span>Send me occasional BDFX news and offers. This is optional.</span></label>
           {feedback && <p role={feedback.success ? "status" : "alert"} aria-live="polite" className={`rounded-lg border p-4 text-sm ${feedback.success ? "border-emerald-500/40 text-emerald-200" : "border-red-400/40 text-red-200"}`}>{feedback.text}</p>}
           <button type="submit" disabled={busy} className="rounded-lg bg-[#ffd700] px-6 py-3 font-semibold text-black disabled:opacity-50">{busy ? "Sending enquiry…" : "Send enquiry"}</button>
+          <MetaLeadNotice className="!mt-2" />
         </form>
       </div>
       <section className="mt-16 rounded-2xl border border-white/15 p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-5"><div><h2 className="text-xl font-semibold">Ready to open an account?</h2><p className="mt-2 text-slate-300">Register and complete identity verification to get started.</p></div><Link href="/register" className="rounded-lg bg-[#ffd700] px-6 py-3 font-semibold text-black text-center">Create account</Link></section>
