@@ -126,7 +126,7 @@ export default function CallingPeriod({ day, today, team, version, desk }: { day
       {allowed && !current && !error && <p role="status">Loading calling report…</p>}
       {allowed && current && <>
         <p className="mt-2 text-sm text-slate-300">{view === "month" ? dateLabel(current.from) + " – " + dateLabel(current.until) + " · Calls through " : ""}{dateLabel(through)} Dubai</p>
-        <p className="mt-1 text-sm text-slate-300">Targets follow each caller’s dates in this desk and HR work schedule. Achieved counts one verified pickup per customer, caller and Dubai day.</p>
+        <p className="mt-1 text-sm text-slate-300">Targets follow each caller’s dates in this desk and HR work schedule. For Achieved, each customer counts once per caller per Dubai day when a verified call has at least 40 seconds of talk time.</p>
         {current.callRecordsAvailable === false && rows.length > 0 && <p className="mt-2 text-sm text-amber-200">
           {desk === "sri_lanka" ? "Awaiting Voiger call reports." : "Dialer reporting setup is pending."}
         </p>}
