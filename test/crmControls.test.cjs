@@ -194,14 +194,17 @@ function crmPageHarness(session = { role: "owner" }, bank = {}) {
   return { render, loadRows, loadOverview, select, click, requests, reads };
 }
 
-test("Sri Lanka report viewers load scoped reports without opening the owner lead tools", async t => {
+test("Sri Lanka report viewers and lead managers see their granted tools", async t => {
   const oldWindow = global.window, oldDocument = global.document;
   global.window = { setInterval() {}, clearInterval() {} };
   global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
   t.after(() => { global.window = oldWindow; global.document = oldDocument; });
   let cursor, effects;
   const state = [], requests = [];
+  const permissions = ["crm_sri_lanka_reports"];
   const CallingPeriod = () => null;
+  const LeadDistribution = () => null;
+  const TeamLeadAssignments = () => null;
   const { default: CountryCrmDesk } = load("../components/crm/CountryCrmDesk.tsx", {
     react: {
       useState(initial) {
@@ -211,8 +214,7 @@ test("Sri Lanka report viewers load scoped reports without opening the owner lea
       },
       useEffect(effect) { effects.push(effect); },
     },
-    "../../lib/adminAccess": load("../lib/adminAccess.ts", {}),
-    "../../lib/adminSession": { useAdminSession: () => ({ role: "manager", permissions: ["crm_sri_lanka_reports"] }) },
+    "../../lib/adminSession": { useAdminSession: () => ({ role: "manager", permissions }) },
     "../../lib/useDubaiCallingDate": { useDubaiCallingDate: () => ({ day: "2026-12-12", today: "2026-12-12", setDay() {} }) },
     "../../lib/apiClient": { async get(url, { params }) { requests.push({ url, params }); return { data: { ...params, target: 90, agents: [] } }; } },
     "../../lib/crm": crm,
@@ -221,7 +223,8 @@ test("Sri Lanka report viewers load scoped reports without opening the owner lea
     "./CallingPeriod": CallingPeriod,
     "./SalesTargets": SalesTargets,
     "./CrmDesks": { CrmDeskNav: () => null, TeamDataBanks: () => null },
-    "./LeadDistribution": () => null,
+    "./LeadDistribution": LeadDistribution,
+    "./TeamLeadAssignments": TeamLeadAssignments,
   });
   const render = country => { cursor = 0; effects = []; return CountryCrmDesk({ country }); };
   render("sri_lanka");
@@ -231,7 +234,14 @@ test("Sri Lanka report viewers load scoped reports without opening the owner lea
   const view = render("sri_lanka");
   assert.equal(find(view, node => node.type === CallingPeriod).props.team, true);
   assert.equal(find(view, node => node.type === SalesTargets).props.desk, "sri_lanka");
+  assert.equal(find(view, node => node.type === LeadDistribution), undefined);
+  assert.equal(find(view, node => node.type === TeamLeadAssignments), undefined);
   assert.doesNotMatch(renderToStaticMarkup(view), /Team Data Bank|Desk agent|Import Sri Lanka leads|Search leads/);
+  permissions.push("crm_sri_lanka_assign");
+  const managerView = render("sri_lanka");
+  assert.equal(find(managerView, node => node.type === LeadDistribution).props.desk, "sri_lanka");
+  assert.equal(find(managerView, node => node.type === TeamLeadAssignments).props.desk, "sri_lanka");
+  assert.doesNotMatch(renderToStaticMarkup(managerView), /Team Data Bank|Desk agent|Import Sri Lanka leads/);
   assert.match(renderToStaticMarkup(render("indonesia")), /Access to the Indonesia desk is required/);
 });
 

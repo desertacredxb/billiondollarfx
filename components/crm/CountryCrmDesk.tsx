@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import api from "../../lib/apiClient";
-import { canAccessAdminPath } from "../../lib/adminAccess";
 import { useAdminSession } from "../../lib/adminSession";
 import { useDubaiCallingDate } from "../../lib/useDubaiCallingDate";
 import { buttonClass, cardClass, countryDesks, crmApi, crmError, fieldClass, secondaryClass, STATUS_LABELS,
@@ -14,6 +13,7 @@ import CallingPeriod from "./CallingPeriod";
 import { CrmDeskNav, TeamDataBanks } from "./CrmDesks";
 import LeadDistribution from "./LeadDistribution";
 import SalesTargets from "./SalesTargets";
+import TeamLeadAssignments from "./TeamLeadAssignments";
 
 type Desk = {
   agents: { id: string; name: string; inDesk: boolean; oldLeads: number }[];
@@ -34,7 +34,9 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
   const session = useAdminSession();
   const owner = session?.role === "owner";
   const { name, slug } = countryDesks[country];
-  const canView = owner || (!!session && country === "sri_lanka" && canAccessAdminPath(session, "/crm/" + slug));
+  const sriLanka = country === "sri_lanka";
+  const canReport = owner || (sriLanka && session?.permissions.includes("crm_sri_lanka_reports"));
+  const canAssign = sriLanka && (owner || session?.permissions.includes("crm_sri_lanka_assign"));
   const deskApi = crmApi + "/" + slug;
   const [desk, setDesk] = useState<Desk | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -60,7 +62,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
   const refreshDesk = () => setRefresh(value => value + 1);
 
   useEffect(() => {
-    if (!canView) return;
+    if (!canReport) return;
     const controller = new AbortController();
     let reading = false;
     async function load() {
@@ -85,7 +87,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", load);
     };
-  }, [canView, session?.email, country, day, today, name, refresh]);
+  }, [canReport, session?.email, country, day, today, name, refresh]);
 
   useEffect(() => {
     if (!owner) return;
@@ -158,27 +160,33 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
     }
   }
 
-  if (!canView) return <p className="text-sm text-slate-300">Access to the {name} desk is required.</p>;
+  if (!canReport && !canAssign) return <p className="text-sm text-slate-300">Access to the {name} desk is required.</p>;
 
   return <div className="mx-auto max-w-[1450px] space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-3xl font-semibold tracking-tight">CRM {name}</h1>
-      <div className="flex flex-wrap items-end gap-2">
+      {canReport && <div className="flex flex-wrap items-end gap-2">
         <label className="block text-xs text-slate-300">Report date · Dubai
           <input type="date" className={fieldClass + " mt-1"} value={day} onChange={event => setDay(event.target.value)} />
         </label>
         <button type="button" onClick={refreshDesk} aria-label="Refresh CRM report" className={secondaryClass}><RefreshCw size={18} /></button>
-      </div>
+      </div>}
     </header>
     {owner && <CrmDeskNav current={country} />}
-    {calling ? <>
-      <CallingProgress agents={agents} activityAgents={calling.agents} target={calling.target} desk={country} team />
-      <CallingRefreshStatus day={day} checkedAt={checkedAt} delayed={!!overviewError} />
-      <TeamCallingReport agents={agents} target={calling.target} desk={country} onSave={refreshDesk} />
-    </> : !overviewError && <p role="status" className="text-sm text-slate-300">Loading {name} calling progress…</p>}
-    {overviewError && <p role="status" className="text-sm text-amber-200">{overviewError}</p>}
-    <CallingPeriod day={day} today={today} version={refresh} desk={country} team />
-    <SalesTargets day={day} version={refresh} desk={country} team />
+    {canReport && <>
+      {calling ? <>
+        <CallingProgress agents={agents} activityAgents={calling.agents} target={calling.target} desk={country} team />
+        <CallingRefreshStatus day={day} checkedAt={checkedAt} delayed={!!overviewError} />
+        <TeamCallingReport agents={agents} target={calling.target} desk={country} onSave={refreshDesk} />
+      </> : !overviewError && <p role="status" className="text-sm text-slate-300">Loading {name} calling progress…</p>}
+      {overviewError && <p role="status" className="text-sm text-amber-200">{overviewError}</p>}
+      <CallingPeriod day={day} today={today} version={refresh} desk={country} team />
+      <SalesTargets day={day} version={refresh} desk={country} team />
+    </>}
+    {canAssign && <>
+      <LeadDistribution version={refresh} desk={country} onSave={refreshDesk} />
+      <TeamLeadAssignments initialSearch="" version={refresh} desk={country} onSaved={refreshDesk} />
+    </>}
     {owner && <>
     <section id="team-data" className={cardClass + " scroll-mt-20"} aria-labelledby="desk-team-data">
       <h2 id="desk-team-data" className="text-lg font-semibold">Team Data Bank</h2>
@@ -202,7 +210,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
         {agent && <p className="mt-2 text-sm text-slate-300">{agent.oldLeads.toLocaleString()} previous lead assignments to release. Lead records and call history stay in CRM.</p>}
         <p className="mt-2 text-sm text-slate-300">Agents on this desk receive new work from the {name} Data Bank.</p>
       </section>
-      <LeadDistribution version={refresh} desk={country} onSave={refreshDesk} />
+      {!sriLanka && <LeadDistribution version={refresh} desk={country} onSave={refreshDesk} />}
       <section className={cardClass} aria-labelledby="desk-import">
         <h2 id="desk-import" className="text-lg font-semibold">Import {name} leads</h2>
         <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void upload(); }}>
