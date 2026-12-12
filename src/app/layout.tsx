@@ -6,6 +6,8 @@ import AOSWrapper from "../../components/AOSWrapper";
 import SupportGuide from "../../components/chat/SupportGuide";
 import { SITE_ORIGIN } from "../../lib/seo";
 
+const META_PIXEL_ID = "1540772317959852";
+
 const montserrat = Montserrat({
   subsets: ["latin"],
   weight: ["300", "400", "500", "600", "700", "800"],
@@ -67,11 +69,11 @@ export default function RootLayout({
             t.src=v;s=b.getElementsByTagName(e)[0];
             s.parentNode.insertBefore(t,s)}(window, document,'script',
             'https://connect.facebook.net/en_US/fbevents.js');
-            fbq('init', '1542342710632686');
+            fbq('init', '${META_PIXEL_ID}');
             fbq('track', 'PageView');`}
         </script>
         <noscript><img height="1" width="1" style={{ display: "none" }}
-          src="https://www.facebook.com/tr?id=1542342710632686&ev=PageView&noscript=1"
+          src={`https://www.facebook.com/tr?id=${META_PIXEL_ID}&ev=PageView&noscript=1`}
         /></noscript>
         {/* End Meta Pixel Code */}
       </head>
