@@ -27,7 +27,7 @@ import TeamLeadAssignments from "../../../../components/crm/TeamLeadAssignments"
 import WorkConnections from "../../../../components/crm/WorkConnections";
 import CallAssistant from "../../../../components/crm/CallAssistant";
 import { importBatches, readCrmFile } from "../../../../lib/crmImport";
-import { canCallLead, countryDesks,
+import { canCallLead, countryDesks, requestPrivateCall,
   buttonClass, cardClass, crmApi, crmError, dubaiTime, fieldClass,
   BOARD_STAGES, OUTCOME_LABELS, type BrowserDial, type BoardStage, type LeadLane, LEAD_LISTS, secondaryClass, STATUS_LABELS, type Lead, type LeadPage, type Overview,
 } from "../../../../lib/crm";
@@ -72,6 +72,7 @@ export default function CrmPage() {
   const [agentFilter, setAgentFilter] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
   const desk = overview?.desk;
+  const privateContacts = overview?.privateContacts === true;
   const manageLeadData = !desk && (owner || (session?.permissions?.includes("crm") && session.permissions.includes("crm_lead_data")));
   const [leads, setLeads] = useState<LeadPage>(blank);
   const [selected, setSelected] = useState<Lead | null>(null);
@@ -339,10 +340,18 @@ export default function CrmPage() {
       return data;
     });
   };
-  const browserDial: BrowserDial | undefined = usesVoiger ? dialVoiger : sipUser ? async target => {
+  const dialHeadset: BrowserDial = async target => {
     if (!headset.current) throw new Error("The CRM headset is loading.");
     await headset.current.dial(target);
-  } : undefined;
+  };
+  const dialAssignedLine: BrowserDial = async target => {
+    if (!("leadId" in target)) throw new Error("Choose an assigned CRM lead.");
+    const state = await requestPrivateCall(target.leadId);
+    setNotice(state === "accepted" ? "9ance is ringing your assigned line." : state === "rejected"
+      ? "9ance declined the call request." : "Call status is pending. Check your assigned 9ance line.");
+  };
+  const browserDial = usesVoiger ? (privateContacts ? undefined : dialVoiger)
+    : sipUser ? dialHeadset : (privateContacts && hasLine ? dialAssignedLine : undefined);
   function changeView(next: View, list = leadList) {
     if (next !== view || list !== leadList || page !== 1) setLoading(true);
     setView(next);
@@ -401,8 +410,9 @@ export default function CrmPage() {
       {!ibSection && (readError || actionError) && <p role="alert" className="rounded-lg border border-red-700/70 bg-red-950/50 p-3 text-sm text-red-200">{actionError || readError}</p>}
       {!ibSection && notice && <p role="status" className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{notice}</p>}
       {!ibSection && countsDelayed && (!overview || overview.day !== day) && <p role="status" className="text-sm text-amber-200">Dialer totals could not be refreshed for this date.</p>}
-      {sipUser && <BrowserPhone key={[session?.email, sipUser].join(":")} user={sipUser} controls={headset} contactRevision={contactRevision} activeCallOnly={!!ibSection} onBankChange={refresh} />}
-      {usesVoiger && <VoigerPhone key={session?.email} controls={voiger} hidden={!!ibSection} />}
+      {sipUser && <BrowserPhone key={[session?.email, sipUser, privateContacts].join(":")} user={sipUser} controls={headset} contactRevision={contactRevision} privateCalling={privateContacts} activeCallOnly={!!ibSection} onBankChange={refresh} />}
+      {usesVoiger && !privateContacts && <VoigerPhone key={session?.email} controls={voiger} hidden={!!ibSection} />}
+      {usesVoiger && privateContacts && !ibSection && <p role="status" className="text-sm text-amber-200">Private Voiger calling is awaiting provider setup.</p>}
       {ibSection ? <>
         <nav aria-label="IB dashboard sections" className="flex flex-wrap gap-2">
           {ibMenu.map(item => <a key={item.id} href={"#" + item.id} aria-current={ibSection === item.id ? "page" : undefined}
@@ -494,7 +504,7 @@ export default function CrmPage() {
       {canAssign && !owner && <WorkConnections owner={false} />}
       {view === "clients" && !teamRecords && <AssignedUsers key={contactRevision} onOpen={openLead} version={version} />}
       <div ref={detail}>
-        {selected && <LeadDetails figures={financials[selected.id]} key={selected.id + String(openAssignment)} startAssignment={openAssignment} lead={selected} owner={owner} agents={agents} readOnly={readOnly || managerBank} teamBank={managerBank} browserDial={browserDial} allowNext={!teamRecords && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
+        {selected && <LeadDetails figures={financials[selected.id]} key={selected.id + String(openAssignment)} startAssignment={openAssignment} lead={selected} owner={owner} agents={agents} readOnly={readOnly || managerBank} teamBank={managerBank} privateContacts={privateContacts} browserDial={browserDial} allowNext={!teamRecords && view === "queue"} onClose={() => openLead(null)} onChange={fields => {
           setSelected(current => current?.id === selected.id ? { ...current, ...fields } : current);
           refresh();
         }} onSaved={(next, outcome, replacement, myDataBank) => {
@@ -538,7 +548,7 @@ export default function CrmPage() {
                 <option value="">All agents</option>{recordAgents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
               </select>
             </label>}
-            <label className="block text-xs text-slate-300">Search by name, phone, email or Lead ID
+            <label className="block text-xs text-slate-300">{privateContacts ? "Search by name, last 5 digits, email or Lead ID" : "Search by name, phone, email or Lead ID"}
               <input className={fieldClass + " mt-1"} maxLength={80} value={searchInput} onChange={event => setSearchInput(event.target.value)} />
             </label>
             <button type="submit" className={secondaryClass}>Search</button>

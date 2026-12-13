@@ -3,6 +3,7 @@
 import { FinancialDetails, useClientFinancials } from "../ClientFinancials";
 import { useEffect, useState } from "react";
 import api from "../../lib/apiClient";
+import MobileEditor from "./MobileEditor";
 import { canCallLead, crmApi, crmError, fieldClass, OUTCOME_LABELS, secondaryClass, type Lead } from "../../lib/crm";
 
 export type AssignmentAgent = { id: string; name: string };
@@ -59,7 +60,7 @@ export function AssignmentSelect({ current, agents, save, reload }: {
 export function AssignedUsers({ onOpen, version }: { onOpen: (lead: Lead) => void; version: number }) {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
-  const [data, setData] = useState<{ rows: { id: string; name: string; phone: string; email: string; lead?: Lead | null }[]; total: number; limit: number }>();
+  const [data, setData] = useState<{ rows: { id: string; name: string; phone: string; email: string; lead?: Lead | null; canAddMobile?: boolean }[]; total: number; limit: number }>();
   const [error, setError] = useState("");
   const [revision, refresh] = useState(0);
   useEffect(() => {
@@ -79,7 +80,12 @@ export function AssignedUsers({ onOpen, version }: { onOpen: (lead: Lead) => voi
         {u.lead ? <div className="mt-1 flex items-center gap-2">
           <button type="button" className={secondaryClass} onClick={() => { if (u.lead) onOpen(u.lead); }}>{canCallLead(u.lead) ? "Open to call" : "View"}</button>
           {!canCallLead(u.lead) && <span>Closed{u.lead.outcome ? " · " + OUTCOME_LABELS[u.lead.outcome] : ""}</span>}
-        </div> : <p className="mt-1 text-sm text-slate-400">No linked calling lead available.</p>}
+        </div> : u.canAddMobile ? <div className="mt-1"><MobileEditor onSave={async phone => {
+          const { data: saved } = await api.patch<{ lead: Lead }>(crmApi + "/my-assigned-users/" + u.id + "/mobile", { phone });
+          setData(current => current && ({ ...current, rows: current.rows.map(row =>
+            row.id === u.id ? { ...row, phone: saved.lead.phone, lead: saved.lead, canAddMobile: false } : row) }));
+          onOpen(saved.lead);
+        }} /></div> : <p className="mt-1 text-sm text-slate-400">No linked calling lead available.</p>}
       </li>)}</ul> : <p>No assigned users found.</p>}
       {(page > 1 || data.total > data.limit) && <div className="flex gap-4"><button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page}</span><button disabled={page * data.limit >= data.total} onClick={() => setPage(page + 1)}>Next</button></div>}
     </>}

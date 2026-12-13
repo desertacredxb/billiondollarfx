@@ -14,6 +14,7 @@ import { CrmDeskNav, TeamDataBanks } from "./CrmDesks";
 import LeadDistribution from "./LeadDistribution";
 import SalesTargets from "./SalesTargets";
 import TeamLeadAssignments from "./TeamLeadAssignments";
+import MobileEditor from "./MobileEditor";
 
 type Desk = {
   agents: { id: string; name: string; inDesk: boolean; oldLeads: number }[];
@@ -250,7 +251,15 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
           <table className="w-full text-left text-sm">
             <thead className="text-slate-300"><tr>{["Lead", "Phone", "Source", "Agent", "Status"].map(label => <th scope="col" key={label} className="p-2">{label}</th>)}</tr></thead>
             <tbody>{desk.leads.rows.map(lead => <tr key={lead.id} className="border-t border-slate-700">
-              <td className="p-2">{lead.name || lead.leadId}</td><td className="p-2">{lead.phone}</td><td className="p-2">{lead.source}</td>
+              <td className="p-2">{lead.name || lead.leadId}</td>
+              <td className="space-y-1 p-2">
+                <div>{lead.phone}</div>
+                <MobileEditor existing={!!lead.phone?.trim()} onSave={async phone => {
+                  await api.patch(crmApi + "/leads/" + lead.id + "/mobile", { phone, previous: lead.phone?.trim() ? lead.phone : null });
+                  refreshDesk();
+                }} />
+              </td>
+              <td className="p-2">{lead.source}</td>
               <td className="p-2">{desk.agents.find(item => item.id === lead.assignedTo)?.name || "Unassigned"}</td>
               <td className="p-2">{STATUS_LABELS[lead.status] || lead.status}</td>
             </tr>)}</tbody>
