@@ -33,7 +33,9 @@ const api = { get() {}, post() {} };
 const crm = load("../lib/crm.ts", { "./apiClient": api });
 const calling = load("../components/crm/CallingProgress.tsx", { "../../lib/crm": crm, "./AgentDialerForm": () => null });
 const financials = load("../components/ClientFinancials.tsx", { "../lib/apiClient": api });
-const LeadDetails = load("../components/crm/LeadDetails.tsx", { "../../lib/crm": crm, "../../lib/apiClient": api, "./WorkChat": () => null, "../ClientFinancials": financials }).default;
+const MobileEditor = load("../components/crm/MobileEditor.tsx", { "../../lib/crm": crm }).default;
+const LeadDetails = load("../components/crm/LeadDetails.tsx", { "../../lib/crm": crm, "../../lib/apiClient": api, "./WorkChat": () => null,
+  "./MobileEditor": MobileEditor, "../ClientFinancials": financials }).default;
 const SalesTargets = () => null;
 const VoigerPhone = () => null;
 const lead = { id: "lead-1", leadId: "BDFX-test", name: "Fixture", phone: "+12025550101", status: "new", source: "COMEXFOREX" };
@@ -46,6 +48,41 @@ test("agent work queue offers email editing and explicit outcomes before advanci
   assert.match(view({ allowNext: true }), /disabled=""[^>]*>Save &amp; open next lead/);
   assert.match(view({ lead: { ...lead, email: "contact@example.test" } }), /Edit email/);
   assert.doesNotMatch(view({ readOnly: true }), /Add email|Edit email|Save outcome/);
+});
+
+test("private CRM leads offer Add mobile for blanks and reserve corrections for owners", () => {
+  const view = (phone, props = {}) => renderToStaticMarkup(React.createElement(LeadDetails, {
+    lead: { ...lead, phone }, owner: false, privateContacts: true, browserDial() {}, onClose() {}, onChange() {}, onSaved() {}, ...props,
+  }));
+  assert.match(view(""), /Add mobile/);
+  assert.doesNotMatch(view(""), /Call from CRM/);
+  assert.match(view("XXXXX50101"), /Call from CRM/);
+  assert.doesNotMatch(view("XXXXX50101"), /Add mobile|Correct mobile|wa\.me/);
+  assert.doesNotMatch(view("", { readOnly: true }), /Add mobile/);
+  assert.match(view(lead.phone, { owner: true }), /Correct mobile/);
+});
+
+test("saving a new mobile clears the transient input and keeps it out of the collapsed editor", async () => {
+  const input = { value: "+12025550101" };
+  const ref = { current: input };
+  const state = [];
+  let cursor = 0;
+  const Editor = load("../components/crm/MobileEditor.tsx", { "../../lib/crm": crm, react: {
+    useRef() { return ref; },
+    useState(initial) {
+      const key = cursor++;
+      if (!(key in state)) state[key] = initial;
+      return [state[key], value => { state[key] = value; }];
+    },
+  } }).default;
+  const sent = [];
+  const render = () => { cursor = 0; return Editor({ onSave: async phone => { sent.push(phone); } }); };
+  render().props.onClick();
+  render().props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, ["+12025550101"]);
+  assert.equal(input.value, "");
+  assert.doesNotMatch(renderToStaticMarkup(render()), /12025550101/);
 });
 
 test("bulk assignment enables 9,000 leads for nine agents", async () => {
@@ -225,6 +262,7 @@ test("Sri Lanka report viewers and lead managers see their granted tools", async
     "./CrmDesks": { CrmDeskNav: () => null, TeamDataBanks: () => null },
     "./LeadDistribution": LeadDistribution,
     "./TeamLeadAssignments": TeamLeadAssignments,
+    "./MobileEditor": MobileEditor,
   });
   const render = country => { cursor = 0; effects = []; return CountryCrmDesk({ country }); };
   render("sri_lanka");
@@ -258,6 +296,10 @@ test("Voiger appears only in the Sri Lanka agent calling workspace", async t => 
     await page.loadOverview();
     assert.equal(Boolean(find(page.render(), node => node.type === VoigerPhone)), visible);
   }
+  const protectedDesk = crmPageHarness(caller, { desk: "sri_lanka", privateContacts: true });
+  protectedDesk.render();
+  await protectedDesk.loadOverview();
+  assert.equal(find(protectedDesk.render(), node => node.type === VoigerPhone), undefined);
 });
 
 test("Voiger waits for the trusted frame handshake and uses the CRM-issued call reference", async t => {

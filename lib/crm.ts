@@ -99,6 +99,7 @@ export type Overview = {
   teamReportAgents?: Agent[];
   teamTargetsOnly?: boolean;
   indiaVoiceConfigured?: boolean;
+  privateContacts?: boolean;
 };
 
 export type Lead = {
@@ -137,13 +138,20 @@ export type LeadPage = { rows: Lead[]; total: number; page: number; limit: numbe
 
 export type BrowserDial = (target: { leadId: string } | { phone: string }) => Promise<void>;
 
-export function leadChatLinks(phone: string) {
-  const international = phone.trim().replace(/^00/, "+");
+export function leadChatLinks(phone?: string | null) {
+  const international = phone?.trim().replace(/^00/, "+") || "";
   if (!/^\+[\d\s().-]+$/.test(international)) return null;
   const digits = international.replace(/\D/g, "");
   if (!/^[1-9]\d{6,14}$/.test(digits)) return null;
 
   return { telegram: `https://t.me/+${digits}`, whatsapp: `https://wa.me/${digits}` };
+}
+
+export async function requestPrivateCall(leadId: string, signal?: AbortSignal) {
+  const { data } = await api.post<{ state: "accepted" | "rejected" | "pending" | "unconfirmed" }>(
+    crmApi + "/leads/" + leadId + "/dial", { requestId: crypto.randomUUID() }, { signal },
+  );
+  return data.state;
 }
 
 export function crmError(error: unknown, fallback: string) {

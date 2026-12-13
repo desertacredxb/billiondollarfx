@@ -4,6 +4,7 @@ import { FinancialDetails, type ClientFigures } from "../ClientFinancials";
 import { useEffect, useRef, useState } from "react";
 import { MessageCircle, Phone, Send, X } from "lucide-react";
 import WorkChat from "./WorkChat";
+import MobileEditor from "./MobileEditor";
 import api from "../../lib/apiClient";
 import { canCallLead, buttonClass, cardClass, crmApi, crmError, dubaiTime, fieldClass, leadChatLinks, OUTCOME_LABELS, secondaryClass, type Agent, type BrowserDial, type Lead, type PersonalDataBank, type Replacement } from "../../lib/crm";
 
@@ -13,17 +14,18 @@ type Activity = { _id: string; kind: "outcome" | "hashmi" | "indiavoice" | "voig
 const dialerName = { hashmi: "Hashmi", indiavoice: "9ance", voiger: "Voiger" };
 const closedOutcomes = new Set<Outcome>(["invalid_number", "wrong_number", "number_not_in_use", "not_interested", "do_not_call"]);
 
-export default function LeadDetails({ lead, figures, owner, startAssignment = false, readOnly = false, teamBank = false, browserDial, agents = [], onClose, onChange, onSaved, allowNext = false }: {
+export default function LeadDetails({ lead, figures, owner, startAssignment = false, readOnly = false, teamBank = false, browserDial, agents = [], onClose, onChange, onSaved, allowNext = false, privateContacts = false }: {
   lead: Lead;
   figures?: ClientFigures;
   owner: boolean;
   readOnly?: boolean;
   teamBank?: boolean;
+  privateContacts?: boolean;
   startAssignment?: boolean;
   browserDial?: BrowserDial;
   agents?: Agent[];
   onClose: () => void;
-  onChange: (fields: Partial<Pick<Lead, "name" | "email" | "status" | "followUpAt" | "assignedTo" | "assignmentPending">>) => void;
+  onChange: (fields: Partial<Pick<Lead, "name" | "email" | "phone" | "status" | "followUpAt" | "assignedTo" | "assignmentPending">>) => void;
   onSaved: (next: boolean, outcome: Outcome, replacement?: Replacement, bank?: PersonalDataBank) => void;
   allowNext?: boolean;
 }) {
@@ -170,6 +172,13 @@ export default function LeadDetails({ lead, figures, owner, startAssignment = fa
       {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
       {result && <p role="status" className="mt-4 text-sm text-emerald-300">{result}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
+        {!readOnly && (owner || (privateContacts && !lead.phone?.trim() && !lead.assignmentPending)) &&
+          <MobileEditor existing={!!lead.phone?.trim()} onSave={async phone => {
+            const { data } = await api.patch<Pick<Lead, "phone">>(crmApi + "/leads/" + lead.id + "/mobile",
+              { phone, ...(owner && { previous: lead.phone?.trim() ? lead.phone : null }) });
+            onChange({ phone: data.phone });
+            setResult("Mobile saved.");
+          }} />}
         {owner && !readOnly && lead.status !== "closed" && !optedOut && lead.outcome !== "number_not_in_use" && <button type="button" className={secondaryClass} aria-expanded={transferring} onClick={() => { setNewAgent(""); showTransfer(!transferring); }}>Transfer lead</button>}
         {canContact && <button type="button" className={secondaryClass} aria-expanded={reminderOpen} onClick={() => {
           setReminderOpen(!reminderOpen);
@@ -215,7 +224,7 @@ export default function LeadDetails({ lead, figures, owner, startAssignment = fa
         <div className="mt-5 space-y-4">
           {canContact && <div>
             <div className="flex flex-wrap items-center gap-2">
-              {browserDial && <button type="button" onClick={dial} disabled={busy} className={buttonClass + " inline-flex items-center gap-2"}>
+              {browserDial && lead.phone?.trim() && <button type="button" onClick={dial} disabled={busy} className={buttonClass + " inline-flex items-center gap-2"}>
                 <Phone size={16} /> Call from CRM
               </button>}
               <button type="button" className={secondaryClass + " inline-flex items-center gap-2"} aria-controls="crm-client-chat" onClick={() => {

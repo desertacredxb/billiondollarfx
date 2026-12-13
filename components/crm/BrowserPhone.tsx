@@ -4,7 +4,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import type { SimpleUser } from "sip.js/lib/platform/web";
 import DialPad from "./DialPad";
 import api from "../../lib/apiClient";
-import { buttonClass, cardClass, crmApi, crmError, fieldClass, secondaryClass, type BrowserDial } from "../../lib/crm";
+import { buttonClass, cardClass, crmApi, crmError, fieldClass, requestPrivateCall, secondaryClass, type BrowserDial } from "../../lib/crm";
 
 const domain = "sip.rpdigitalphone.com";
 type Call = {
@@ -15,6 +15,7 @@ type Call = {
   rejected?: string;
   reportAttempt?: () => void;
   requestedHold?: boolean;
+  providerTimeout?: ReturnType<typeof setTimeout>;
 };
 export type PhoneControls = { dial: BrowserDial };
 
@@ -35,10 +36,10 @@ function ring(context: AudioContext) {
   return () => { window.clearInterval(timer); tone.stop(); tone.disconnect(); volume.disconnect(); };
 }
 
-export default function BrowserPhone({ user, controls, contactRevision = 0, activeCallOnly = false, onBankChange }: { user: string; controls: Ref<PhoneControls>; contactRevision?: number; activeCallOnly?: boolean; onBankChange?: () => void }) {
+export default function BrowserPhone({ user, controls, contactRevision = 0, activeCallOnly = false, onBankChange, privateCalling = false }: { user: string; controls: Ref<PhoneControls>; contactRevision?: number; activeCallOnly?: boolean; onBankChange?: () => void; privateCalling?: boolean }) {
   const [connection, setConnection] = useState<"offline" | "connecting" | "ready">("offline");
   const [message, setMessage] = useState("");
-  const [phase, setPhase] = useState<"idle" | "dialing" | "answered" | "ending">("idle");
+  const [phase, setPhase] = useState<"idle" | "dialing" | "ringing" | "answered" | "ending">("idle");
   const [muted, setMuted] = useState(false);
   const [hold, setHold] = useState<"off" | "holding" | "on" | "resuming">("off");
   const [playBlocked, setPlayBlocked] = useState(false);
@@ -66,6 +67,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
   function finish(text: string) {
     attempt.current?.controller.abort();
     attempt.current?.stopTone?.();
+    clearTimeout(attempt.current?.providerTimeout);
     attempt.current = null;
     setPhase("idle");
     setPlayBlocked(false);
@@ -92,6 +94,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       connecting.current = false;
       attempt.current?.controller.abort();
       attempt.current?.stopTone?.();
+      clearTimeout(attempt.current?.providerTimeout);
       attempt.current = null;
       const old = phone.current;
       phone.current = null;
@@ -138,7 +141,17 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
         },
         onUnregistered() { if (current()) disconnect("Headset registration ended. Reconnect to call."); },
         onServerDisconnect() { if (current()) disconnect("Connection to 9ance was lost. Reconnect to call."); },
-        onCallReceived() { void client.decline().catch(() => {}); },
+        onCallReceived() {
+          const call = attempt.current;
+          if (!current() || !privateCalling || !call?.providerTimeout || call.invited || call.ending) {
+            void client.decline().catch(() => {});
+            return;
+          }
+          clearTimeout(call.providerTimeout);
+          call.invited = true;
+          setPhase("ringing");
+          setMessage("9ance is ringing your headset.");
+        },
         onCallAnswered() {
           if (!current() || !attempt.current || attempt.current.ending) return;
           attempt.current.reportAttempt?.();
@@ -198,6 +211,17 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       context.current ??= new AudioContext();
       await context.current.resume();
       if (attempt.current !== call) return;
+      if (privateCalling) {
+        if (!("leadId" in target)) throw new Error("Choose an assigned CRM lead.");
+        call.providerTimeout = setTimeout(() => {
+          if (attempt.current === call && !call.invited) finish("No call reached the headset. Check your assigned 9ance line.");
+        }, 45_000);
+        const state = await requestPrivateCall(target.leadId, call.controller.signal);
+        if (attempt.current !== call || call.invited) return;
+        if (state === "rejected") finish("9ance declined the call request.");
+        else setMessage("Waiting for 9ance to ring your headset…");
+        return;
+      }
       const requestId = crypto.randomUUID();
       const { data } = await api.post<{ phone: string }>(crmApi + "/browser-dial", {
         ...target, sipUser: user, requestId,
@@ -248,6 +272,20 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
   };
   useImperativeHandle(controls, () => ({ dial }));
 
+  async function answer() {
+    const call = attempt.current;
+    if (phase !== "ringing" || !call || !phone.current) return;
+    setPhase("dialing");
+    setMessage("Connecting call…");
+    try { await phone.current.answer(); }
+    catch {
+      if (attempt.current === call) {
+        setPhase("ringing");
+        setMessage("Could not answer the 9ance call.");
+      }
+    }
+  }
+
   function toggleMute() {
     const client = phone.current;
     if (!client || phase !== "answered") return;
@@ -284,7 +322,10 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
     delete call.requestedHold;
     setPhase("ending");
     setMessage("Ending call…");
-    try { await phone.current?.hangup(); }
+    try {
+      if (phase === "ringing") await phone.current?.decline();
+      else await phone.current?.hangup();
+    }
     catch { if (attempt.current === call) disconnect("Headset disconnected to end the call."); }
   }
 
@@ -303,6 +344,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       className="fixed inset-x-2 bottom-3 z-50 mx-auto w-fit max-w-full rounded-xl border border-slate-600 bg-slate-950 px-4 py-3 text-white shadow-xl">
       <p role="status" className="mb-2 text-center text-sm">{visibleMessage}</p>
       <div className="flex flex-wrap justify-center gap-2">
+        {phase === "ringing" && <button type="button" className={buttonClass} onClick={answer}>Answer call</button>}
         <button type="button" onClick={toggleMute} disabled={phase !== "answered"} aria-pressed={muted} className={secondaryClass}>{muted ? "Unmute" : "Mute"}</button>
         <button type="button" onClick={toggleHold} disabled={phase !== "answered" || hold === "holding" || hold === "resuming"} className={secondaryClass}>
           {hold === "on" || hold === "resuming" ? "Resume call" : "Hold call"}
@@ -314,7 +356,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       void audio.current?.play().then(() => setPlayBlocked(false)).catch(() => setMessage("Check this tab’s audio permission."));
     }}>Enable speaker</button>}
     {connection !== "offline" && phase === "idle" && <button type="button" className={secondaryClass + " mt-2"} onClick={() => disconnect("Headset disconnected.")}>Disconnect headset</button>}
-    {!activeCallOnly && <DialPad key={contactRevision} browserDial={dial} ready={connection === "ready" && phase === "idle"}
+    {!privateCalling && !activeCallOnly && <DialPad key={contactRevision} browserDial={dial} ready={connection === "ready" && phase === "idle"}
       hint={phase !== "idle" ? "Finish the current call to dial another number." : connection === "connecting"
         ? "Waiting for the headset connection…" : "Enter your SIP password above and select Connect headset."} />}
   </section>;
