@@ -401,7 +401,7 @@ export default function CrmPage() {
           <button type="button" onClick={refresh} aria-label="Refresh CRM report" className={secondaryClass}><RefreshCw size={18} /></button>
         </div>
       </header>
-      {!ibSection && owner && <CrmDeskNav current="india" />}
+      {!ibSection && <CrmDeskNav current="india" session={session} />}
       {!ibSection && canViewTeamBank && <nav aria-label="CRM workspace" className="flex flex-wrap gap-2">
         <a href="#team-data" className={managerBank ? buttonClass : secondaryClass}>Team data management</a>
         <a id="my-calling" href="#my-calling" className={personalBank ? buttonClass : secondaryClass}>My calling workspace</a>

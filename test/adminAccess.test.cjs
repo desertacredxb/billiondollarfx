@@ -63,13 +63,18 @@ test("lead managers land in CRM and see the shortcuts allowed by their saved per
 });
 
 test("delegated Sri Lanka permissions open that country view", () => {
-  for (const permission of ["crm_sri_lanka_reports", "crm_sri_lanka_assign"]) {
+  for (const permission of ["crm_sri_lanka_reports", "crm_sri_lanka_assign", "crm_sri_lanka_lead_data"]) {
     const viewer = { role: "manager", permissions: [permission] };
     assert.equal(canAccessAdminPath(viewer, "/crm/sri-lanka"), true);
     assert.equal(adminHome(viewer), "/crm/sri-lanka");
     for (const path of ["/crm", "/crm/indonesia", "/staff-users", "/bankapproval"]) assert.equal(canAccessAdminPath(viewer, path), false);
   }
   assert.equal(canAccessAdminPath({ role: "manager", permissions: ["crm", "crm_team", "crm_sales_team"] }, "/crm/sri-lanka"), false);
+  const dual = { role: "manager", permissions: ["crm", "crm_lead_data", "crm_sri_lanka_lead_data", "crm_sri_lanka_assign"] };
+  assert.equal(canAccessAdminPath(dual, "/crm"), true);
+  assert.equal(canAccessAdminPath(dual, "/crm/sri-lanka"), true);
+  assert.equal(canAccessAdminPath(dual, "/crm/indonesia"), false);
+  assert.equal(canAccessAdminPath(dual, "/staff-users"), false);
   assert.equal(canAccessAdminPath({ role: "owner", permissions: [] }, "/crm/sri-lanka"), true);
 });
 
