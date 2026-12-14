@@ -100,18 +100,18 @@ export default function AdminDashboardLayout({
   useEffect(() => {
     if (session && !canAccessAdminPath(session, pathname)) router.replace(adminHome(session));
   }, [session, pathname, router]);
-  const reconnecting = <div className="space-y-3 p-6 text-center text-white">
-    <p role="status">Reconnecting to BDFX… Your session will be checked again automatically.</p>
-    <button type="button" className="rounded border border-slate-600 px-3 py-2 text-sm" onClick={() => checkSession.current?.()}>Retry connection</button>
-  </div>;
-  if (!session || !canAccessAdminPath(session, pathname)) return <main className="min-h-screen bg-black text-white grid place-items-center">
-    {visibilityPending ? reconnecting : <p role="status">Checking administrator session…</p>}
+  const sessionScreen = <main className="grid min-h-screen place-items-center bg-black p-6 text-center text-white">
+    {visibilityPending ? <div className="space-y-3">
+      <p role="status">Reconnecting to BDFX… Your session will be checked again automatically.</p>
+      <button type="button" className="rounded border border-slate-600 px-3 py-2 text-sm" onClick={() => checkSession.current?.()}>Retry connection</button>
+    </div> : <p role="status">Checking administrator session…</p>}
   </main>;
+  if (!session || !canAccessAdminPath(session, pathname)) return sessionScreen;
 
   return (
     <AdminSessionContext.Provider value={session}>
-      {visibilityPending && reconnecting}
-      <div className={visibilityPending ? "hidden" : "flex h-screen bg-[#000000] text-white"}>
+      {visibilityPending && sessionScreen}
+      <div hidden={visibilityPending} className={visibilityPending ? "hidden" : "flex h-screen bg-[#000000] text-white"}>
       <Toaster position="top-right" />
       {/* Mobile Topbar */}
       <div className="md:hidden fixed top-0 left-0 right-0 z-30">

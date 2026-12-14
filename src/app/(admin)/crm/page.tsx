@@ -145,7 +145,8 @@ export default function CrmPage() {
     setLoading(true);
     setReadError("");
     const request = reportOnly ? Promise.resolve({ data: blank }) : api.get<LeadPage | { lanes: LeadLane[] }>(crmApi + "/leads", {
-      params: { view: requestedView, page, search, ...(managerBank && { scope: "team" }), ...(requestedView === "queue" ? { queue: queueType } : {}), ...(requestedView === "board_list" && boardStage ? { stage: boardStage } : {}), ...(agentFilter ? { agent: agentFilter } : {}) }, signal: controller.signal,
+      params: { view: requestedView, page, search, ...(managerBank && { scope: "team" }), ...(requestedView === "queue" ? { queue: queueType } : {}), ...(requestedView === "board_list" && boardStage ? { stage: boardStage } : {}), ...(agentFilter ? { agent: agentFilter } : {}) },
+      signal: controller.signal, timeout: 30_000,
     });
     request.then(data => {
       if (controller.signal.aborted) return;
@@ -407,7 +408,10 @@ export default function CrmPage() {
         <a id="my-calling" href="#my-calling" className={personalBank ? buttonClass : secondaryClass}>My calling workspace</a>
       </nav>}
       {!ibSection && (owner || delegateAssignments) && assignmentSearch !== null && <TeamLeadAssignments key={assignmentSearch} initialSearch={assignmentSearch} onSaved={() => { openLead(null); refresh(); }} />}
-      {!ibSection && (readError || actionError) && <p role="alert" className="rounded-lg border border-red-700/70 bg-red-950/50 p-3 text-sm text-red-200">{actionError || readError}</p>}
+      {!ibSection && (readError || actionError) && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-700/70 bg-red-950/50 p-3 text-sm text-red-200">
+        <p role="alert">{actionError || readError}</p>
+        {!actionError && <button type="button" onClick={refresh} className="font-medium underline">Retry loading leads</button>}
+      </div>}
       {!ibSection && notice && <p role="status" className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{notice}</p>}
       {!ibSection && countsDelayed && (!overview || overview.day !== day) && <p role="status" className="text-sm text-amber-200">Dialer totals could not be refreshed for this date.</p>}
       {sipUser && <BrowserPhone key={[session?.email, sipUser, privateContacts].join(":")} user={sipUser} controls={headset} contactRevision={contactRevision} privateCalling={privateContacts} activeCallOnly={!!ibSection} onBankChange={refresh} />}
