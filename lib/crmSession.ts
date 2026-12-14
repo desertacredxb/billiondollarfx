@@ -1,4 +1,5 @@
 export const crmSessionKey = "crmSession";
+export const adminSessionRequestTimeout = 15_000;
 export type CrmSession = { token: string; expiresAt: number };
 type AdminCredential = CrmSession & { login: string };
 
@@ -51,8 +52,8 @@ export function workspaceCredential(pathname: string): CrmSession | null {
 export function monitorAdminActivity(expired: () => void, changedLogin: () => void) {
   const login = readAdminCredential()?.login;
   let expiryTimer: number, renewalTimer: number, lastSent = 0, lastInput = 0, sentInput = 0;
-  let stopped = false, inFlight = false;
-  const controller = new AbortController();
+  let stopped = false;
+  let renewal: AbortController | undefined;
 
   function checkExpiry() {
     window.clearTimeout(expiryTimer);
@@ -74,7 +75,7 @@ export function monitorAdminActivity(expired: () => void, changedLogin: () => vo
   }
 
   async function renew() {
-    if (stopped || inFlight || lastInput <= sentInput) return;
+    if (stopped || renewal || lastInput <= sentInput) return;
     const admin = readAdminCredential();
     if (!admin || admin.login !== login) return checkExpiry();
     const now = Date.now();
@@ -82,14 +83,16 @@ export function monitorAdminActivity(expired: () => void, changedLogin: () => vo
     const current = useAdmin ? admin : workspaceCredential(window.location.pathname);
     if (!current || current.expiresAt * 1000 <= now) return checkExpiry();
     const path = useAdmin ? "/api/auth/admin/session/activity" : "/api/crm/session/activity";
-    inFlight = true;
+    const request = new AbortController();
+    renewal = request;
+    const deadline = window.setTimeout(() => request.abort(), adminSessionRequestTimeout);
     lastSent = now;
     const activity = lastInput;
     try {
       const response = await fetch(process.env.NEXT_PUBLIC_API_BASE + path, {
         method: "POST", headers: { Authorization: "Bearer " + current.token, "Content-Type": "application/json" },
         body: JSON.stringify({ idleSeconds: Math.floor((Date.now() - activity) / 1000) }),
-        cache: "no-store", signal: controller.signal,
+        cache: "no-store", signal: request.signal,
       });
       if (response.status === 401 || response.status === 403) {
         const latest = useAdmin ? readAdminCredential() : readCrmSession();
@@ -114,7 +117,8 @@ export function monitorAdminActivity(expired: () => void, changedLogin: () => vo
       checkExpiry();
     } catch { /* Retry recent activity while the current session is still valid. */ }
     finally {
-      inFlight = false;
+      window.clearTimeout(deadline);
+      renewal = undefined;
       if (!stopped && lastInput > sentInput) scheduleRenewal();
     }
   }
@@ -127,7 +131,7 @@ export function monitorAdminActivity(expired: () => void, changedLogin: () => vo
     checkExpiry();
     if (stopped) return;
     lastInput = Date.now();
-    if (!inFlight) scheduleRenewal();
+    if (!renewal) scheduleRenewal();
   }
   function storage(event: StorageEvent) {
     if (event.key === crmSessionKey || event.key === "adminToken" || event.key === null) checkExpiry();
@@ -142,7 +146,7 @@ export function monitorAdminActivity(expired: () => void, changedLogin: () => vo
     checkExpiry,
     stop() {
       stopped = true;
-      controller.abort();
+      renewal?.abort();
       window.clearTimeout(expiryTimer);
       window.clearTimeout(renewalTimer);
       for (const name of events) window.removeEventListener(name, activity, true);
