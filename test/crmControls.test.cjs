@@ -92,8 +92,8 @@ test("CRM retries a stalled session check and still requires valid server author
     if (++attempts === 1) return new Promise((_resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     });
-    if (attempts === 2) return { status: 503, ok: false };
-    if (attempts === 3) return { status: 200, ok: true, json: async () => owner };
+    if (attempts === 2 || attempts === 4) return { status: 503, ok: false };
+    if (attempts === 3 || attempts === 5) return { status: 200, ok: true, json: async () => owner };
     return { status: 401, ok: false };
   });
   const state = [];
@@ -136,6 +136,15 @@ test("CRM retries a stalled session check and still requires valid server author
     t.mock.timers.tick(5000);
     await new Promise(setImmediate);
     assert.match(view(), /Authorized CRM/);
+    handlers.get("focus")();
+    await new Promise(setImmediate);
+    const interrupted = view();
+    assert.match(interrupted, /<main class="[^"]*min-h-screen[^"]*bg-black[^"]*">[\s\S]*?Reconnecting to BDFX/);
+    assert.match(interrupted, /<div hidden="" class="hidden">[\s\S]*?Authorized CRM/);
+    assert.equal(cleared, 0);
+    t.mock.timers.tick(5000);
+    await new Promise(setImmediate);
+    assert.doesNotMatch(view(), /Retry connection|class="hidden"/);
     handlers.get("focus")();
     await new Promise(setImmediate);
     assert.equal(cleared, 1);
