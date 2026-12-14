@@ -40,6 +40,39 @@ const SalesTargets = () => null;
 const VoigerPhone = () => null;
 const lead = { id: "lead-1", leadId: "BDFX-test", name: "Fixture", phone: "+12025550101", status: "new", source: "COMEXFOREX" };
 
+test("CRM sign-in gives a retry message for an outage and preserves credential errors", async () => {
+  let cursor = 0;
+  let requests = 0;
+  const states = [];
+  let fetch = async () => { throw new TypeError("Failed to fetch"); };
+  const Login = load("../src/app/admin-login/page.tsx", {
+    react: {
+      useState(initial) {
+        const index = cursor++;
+        if (!(index in states)) states[index] = initial;
+        return [states[index], value => { states[index] = value; }];
+      },
+    },
+    "../../../lib/crmSession": {},
+    "../../../lib/adminAccess": {},
+    "../../../lib/apiClient": { authenticatedFetch: async () => { requests += 1; return fetch(); } },
+    "next/navigation": { useRouter: () => ({ replace: () => assert.fail("do not sign in on a failed request") }) },
+    "next/link": () => null,
+  }).default;
+  const render = () => { cursor = 0; return Login(); };
+  const submit = () => render().props.children.props.onSubmit({ preventDefault() {} });
+  await submit();
+  assert.match(renderToStaticMarkup(render()), /BDFX sign-in is temporarily unavailable/);
+  assert.doesNotMatch(renderToStaticMarkup(render()), /Failed to fetch/);
+  fetch = async () => ({ status: 502, json: async () => assert.fail("a gateway error need not contain JSON") });
+  await submit();
+  assert.match(renderToStaticMarkup(render()), /sign-in is temporarily unavailable/);
+  fetch = async () => ({ status: 401, ok: false, json: async () => ({ message: "Invalid administrator email or password." }) });
+  await submit();
+  assert.match(renderToStaticMarkup(render()), /Invalid administrator email or password/);
+  assert.equal(requests, 3);
+});
+
 test("agent work queue offers email editing and explicit outcomes before advancing", () => {
   const view = props => renderToStaticMarkup(React.createElement(LeadDetails, {
     lead, owner: false, mode: "unconfigured", onClose() {}, onChange() {}, onSaved() {}, ...props,

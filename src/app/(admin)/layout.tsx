@@ -70,7 +70,7 @@ export default function AdminDashboardLayout({
       } catch {
         if (active) {
           setVisibilityPending(true);
-          if (!signedIn && timer === undefined) timer = window.setTimeout(() => { timer = undefined; void verify(); }, 5000);
+          if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; void verify(); }, 5000);
         }
       } finally {
         busy = false;
@@ -94,11 +94,11 @@ export default function AdminDashboardLayout({
   useEffect(() => {
     if (session && !canAccessAdminPath(session, pathname)) router.replace(adminHome(session));
   }, [session, pathname, router]);
-  if (!session || !canAccessAdminPath(session, pathname)) return <main className="min-h-screen bg-black text-white grid place-items-center" role="status">Checking administrator session…</main>;
+  if (!session || !canAccessAdminPath(session, pathname)) return <main className="min-h-screen bg-black text-white grid place-items-center" role="status">{visibilityPending ? "Reconnecting to BDFX…" : "Checking administrator session…"}</main>;
 
   return (
     <AdminSessionContext.Provider value={session}>
-      {visibilityPending && <div role="status" className="p-6 text-white">Checking contact access…</div>}
+      {visibilityPending && <div role="status" className="p-6 text-white">Reconnecting to BDFX…</div>}
       <div className={visibilityPending ? "hidden" : "flex h-screen bg-[#000000] text-white"}>
       <Toaster position="top-right" />
       {/* Mobile Topbar */}

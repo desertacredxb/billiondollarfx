@@ -8,6 +8,8 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
+const signInUnavailable = "BDFX sign-in is temporarily unavailable. Please try again shortly.";
+
 export default function AdminLogin() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -31,6 +33,10 @@ export default function AdminLogin() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(verifying ? { challengeId, code, newPassword } : { email, password, resetPassword }),
       });
+      if (response.status >= 500) {
+        setMessage(signInUnavailable);
+        return;
+      }
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Unable to sign in. Please try again.");
       if (!verifying) {
@@ -44,7 +50,10 @@ export default function AdminLogin() {
         localStorage.setItem("adminUser", JSON.stringify(data.user));
         router.replace(adminHome(data.user));
       }
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to sign in."); }
+    } catch (error) {
+      setMessage(error instanceof TypeError || error instanceof SyntaxError ? signInUnavailable
+        : error instanceof Error ? error.message : "Unable to sign in.");
+    }
     finally { setBusy(false); }
   }
 
