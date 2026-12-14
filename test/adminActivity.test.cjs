@@ -129,3 +129,21 @@ test("a renewal response from an older sign-in cannot replace the credentials fr
   assert.equal(readAdminCredential().token, newAdmin.token);
   assert.equal(readCrmSession().token, "new-login-crm");
 });
+
+test("an active CRM session retries renewal after a request stalls", async t => {
+  const fixture = browser(t, "/crm");
+  const healthyFetch = global.fetch;
+  let aborted = false;
+  global.fetch = (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => { aborted = true; reject(signal.reason); }, { once: true });
+  });
+  await fixture.advance(25 * 60_000);
+  fixture.watch(() => assert.fail("An active CRM session expired"), () => assert.fail("The login changed"));
+  window.emit("pointerdown");
+  await fixture.advance(0);
+  global.fetch = healthyFetch;
+  await fixture.advance(15_000);
+  assert.equal(aborted, true);
+  assert.equal(fixture.calls.length, 1);
+  assert.ok(readCrmSession().expiresAt > fixture.issuedAt + 1800);
+});

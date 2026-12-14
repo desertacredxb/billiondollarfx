@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { clearAdminSession, monitorAdminActivity, readAdminCredential, workspaceCredential } from "../../../lib/crmSession";
+import { adminSessionRequestTimeout, clearAdminSession, monitorAdminActivity, readAdminCredential, workspaceCredential } from "../../../lib/crmSession";
 import { AdminSessionContext } from "../../../lib/adminSession";
 import { adminHome, canAccessAdminPath, type AdminSession } from "../../../lib/adminAccess";
 import { Toaster } from "react-hot-toast";
@@ -40,20 +40,24 @@ export default function AdminDashboardLayout({
       router.replace("/admin-login");
     }
     const monitor = monitorAdminActivity(signIn, () => window.location.reload());
-    const controller = new AbortController();
-    let busy = false;
+    let pending: AbortController | undefined;
     let signedIn = false;
-    let timer: number | undefined;
+    let poll: number | undefined;
+    let retry: number | undefined;
     async function verify() {
-      if (busy || !active || (signedIn && document.hidden)) return;
-      busy = true;
+      if (pending || !active || (signedIn && document.hidden)) return;
+      const request = new AbortController();
+      pending = request;
+      window.clearTimeout(retry);
+      const deadline = window.setTimeout(() => request.abort(), adminSessionRequestTimeout);
       let credentialChanged = false;
       try {
         const credential = workspaceCredential(window.location.pathname)?.token;
         if (!credential) return signIn();
         const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE}/api/auth/admin/session`, {
-          headers: { Authorization: `Bearer ${credential}` }, cache: "no-store", signal: controller.signal,
+          headers: { Authorization: `Bearer ${credential}` }, cache: "no-store", signal: request.signal,
         });
+        if (!active) return;
         credentialChanged = workspaceCredential(window.location.pathname)?.token !== credential;
         if (credentialChanged) return;
         if (response.status === 401 || response.status === 403) {
@@ -65,15 +69,16 @@ export default function AdminDashboardLayout({
         if (!active) return;
         setVisibilityPending(false);
         setSession(old => old && JSON.stringify(old) === JSON.stringify(data) ? old : data);
-        if (!signedIn && data.role === "manager") timer = window.setInterval(verify, 5000);
+        if (!signedIn && data.role === "manager") poll = window.setInterval(verify, 5000);
         signedIn = true;
       } catch {
         if (active) {
           setVisibilityPending(true);
-          if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; void verify(); }, 5000);
+          if (poll === undefined) retry = window.setTimeout(verify, 5000);
         }
       } finally {
-        busy = false;
+        window.clearTimeout(deadline);
+        pending = undefined;
         if (credentialChanged && active) void verify();
       }
     }
@@ -85,7 +90,8 @@ export default function AdminDashboardLayout({
     window.addEventListener("focus", verify);
     document.addEventListener("visibilitychange", verify);
     return () => {
-      active = false; checkSession.current = null; monitor.stop(); controller.abort(); window.clearInterval(timer);
+      active = false; checkSession.current = null; monitor.stop(); pending?.abort();
+      window.clearInterval(poll); window.clearTimeout(retry);
       window.removeEventListener("focus", verify);
       document.removeEventListener("visibilitychange", verify);
     };
@@ -94,11 +100,17 @@ export default function AdminDashboardLayout({
   useEffect(() => {
     if (session && !canAccessAdminPath(session, pathname)) router.replace(adminHome(session));
   }, [session, pathname, router]);
-  if (!session || !canAccessAdminPath(session, pathname)) return <main className="min-h-screen bg-black text-white grid place-items-center" role="status">{visibilityPending ? "Reconnecting to BDFX…" : "Checking administrator session…"}</main>;
+  const reconnecting = <div className="space-y-3 p-6 text-center text-white">
+    <p role="status">Reconnecting to BDFX… Your session will be checked again automatically.</p>
+    <button type="button" className="rounded border border-slate-600 px-3 py-2 text-sm" onClick={() => checkSession.current?.()}>Retry connection</button>
+  </div>;
+  if (!session || !canAccessAdminPath(session, pathname)) return <main className="min-h-screen bg-black text-white grid place-items-center">
+    {visibilityPending ? reconnecting : <p role="status">Checking administrator session…</p>}
+  </main>;
 
   return (
     <AdminSessionContext.Provider value={session}>
-      {visibilityPending && <div role="status" className="p-6 text-white">Reconnecting to BDFX…</div>}
+      {visibilityPending && reconnecting}
       <div className={visibilityPending ? "hidden" : "flex h-screen bg-[#000000] text-white"}>
       <Toaster position="top-right" />
       {/* Mobile Topbar */}

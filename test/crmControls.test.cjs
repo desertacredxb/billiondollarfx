@@ -29,7 +29,8 @@ function find(tree, predicate) {
   return find(tree.props.children, predicate);
 }
 
-const api = { get() {}, post() {} };
+const { isAxiosError } = require("axios");
+const api = { get() {}, post() {}, isAxiosError };
 const crm = load("../lib/crm.ts", { "./apiClient": api });
 const calling = load("../components/crm/CallingProgress.tsx", { "../../lib/crm": crm, "./AgentDialerForm": () => null });
 const financials = load("../components/ClientFinancials.tsx", { "../lib/apiClient": api });
@@ -71,6 +72,75 @@ test("CRM sign-in gives a retry message for an outage and preserves credential e
   await submit();
   assert.match(renderToStaticMarkup(render()), /Invalid administrator email or password/);
   assert.equal(requests, 3);
+});
+
+test("CRM retries a stalled session check and still requires valid server authorization", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const route = "/crm";
+  const priorWindow = global.window, priorDocument = global.document;
+  const handlers = new Map();
+  global.window = {
+    location: { pathname: route }, setTimeout, clearTimeout, clearInterval,
+    addEventListener: (name, handler) => handlers.set(name, handler),
+    removeEventListener: name => handlers.delete(name),
+  };
+  global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  t.after(() => { global.window = priorWindow; global.document = priorDocument; });
+  let attempts = 0;
+  const owner = { role: "owner", email: "owner@example.invalid", permissions: [] };
+  t.mock.method(global, "fetch", async (_url, { signal }) => {
+    if (++attempts === 1) return new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    if (attempts === 2) return { status: 503, ok: false };
+    if (attempts === 3) return { status: 200, ok: true, json: async () => owner };
+    return { status: 401, ok: false };
+  });
+  const state = [];
+  let cursor, install, cleared = 0;
+  const navigations = [];
+  const Layout = load("../src/app/(admin)/layout.tsx", {
+    react: {
+      useState(initial) {
+        const key = cursor++;
+        if (!(key in state)) state[key] = initial;
+        return [state[key], value => { state[key] = typeof value === "function" ? value(state[key]) : value; }];
+      },
+      useRef: () => ({ current: null }),
+      useEffect(effect) { install ??= effect; },
+    },
+    "next/navigation": { usePathname: () => route, useRouter: () => ({ replace: path => navigations.push(path) }) },
+    "../../../lib/crmSession": {
+      adminSessionRequestTimeout: 15_000, clearAdminSession() { cleared += 1; },
+      readAdminCredential: () => ({ login: "test", token: "fixture" }), workspaceCredential: () => ({ token: "fixture" }),
+      monitorAdminActivity: () => ({ checkExpiry() {}, stop() {} }),
+    },
+    "../../../lib/adminSession": { AdminSessionContext: React.createContext(null) },
+    "../../../lib/adminAccess": { canAccessAdminPath: session => session.role === "owner" },
+    "react-hot-toast": { Toaster: () => null },
+    "../../../components/AdminSidebar": () => null,
+    "../../../components/TopbarMobile": () => null,
+  }).default;
+  const view = () => { cursor = 0; return renderToStaticMarkup(Layout({ children: "Authorized CRM" })); };
+  assert.doesNotMatch(view(), /Authorized CRM/);
+  const cleanup = install();
+  try {
+    t.mock.timers.tick(15_000);
+    await new Promise(setImmediate);
+    assert.match(view(), /Reconnecting to BDFX/);
+    t.mock.timers.tick(5000);
+    await new Promise(setImmediate);
+    assert.equal(attempts, 2);
+    assert.equal(cleared, 0);
+    assert.doesNotMatch(view(), /Authorized CRM/);
+    t.mock.timers.tick(5000);
+    await new Promise(setImmediate);
+    assert.match(view(), /Authorized CRM/);
+    handlers.get("focus")();
+    await new Promise(setImmediate);
+    assert.equal(cleared, 1);
+    assert.deepEqual(navigations, ["/admin-login"]);
+  } finally { cleanup(); }
 });
 
 test("agent work queue offers email editing and explicit outcomes before advancing", () => {
@@ -118,9 +188,8 @@ test("saving a new mobile clears the transient input and keeps it out of the col
   assert.doesNotMatch(renderToStaticMarkup(render()), /12025550101/);
 });
 
-test("bulk assignment enables 9,000 leads for nine agents", async () => {
-  const agents = Array.from({ length: 9 }, (_, index) => ({ id: `agent-${index + 1}`, name: `Agent ${index + 1}` }));
-  const state = [], refs = [], posts = [];
+function bulkAssignmentHarness(requests) {
+  const state = [], refs = [];
   let stateIndex, refIndex, loadOptions;
   const component = load("../components/crm/LeadDistribution.tsx", {
     react: {
@@ -132,13 +201,20 @@ test("bulk assignment enables 9,000 leads for nine agents", async () => {
       useRef(initial) { return refs[refIndex++] ??= { current: initial }; },
       useEffect(effect) { loadOptions = effect; },
     },
-    "../../lib/apiClient": {
-      async get() { return { data: { sources: [{ _id: "Fixture", count: 10_000 }], agents, limits: { perAgent: 1000, total: 20_000 } } }; },
-      async post(url, payload) { posts.push({ url, payload }); return { data: { assigned: 9000, counts: Array(9).fill(1000) } }; },
-    },
+    "../../lib/apiClient": { ...requests, isAxiosError },
     "../../lib/crm": crm,
   }).default;
-  const view = () => { stateIndex = refIndex = 0; return component({ version: 0, onSave() {} }); };
+  const view = (version = 0) => { stateIndex = refIndex = 0; return component({ version, onSave() {} }); };
+  return { view, loadOptions: () => loadOptions() };
+}
+
+test("bulk assignment enables 9,000 leads for nine agents", async () => {
+  const agents = Array.from({ length: 9 }, (_, index) => ({ id: `agent-${index + 1}`, name: `Agent ${index + 1}` }));
+  const posts = [];
+  const { view, loadOptions } = bulkAssignmentHarness({
+    async get() { return { data: { sources: [{ _id: "Fixture", count: 10_000 }], agents, limits: { perAgent: 1000, total: 20_000 } } }; },
+    async post(url, payload) { posts.push({ url, payload }); return { data: { assigned: 9000, counts: Array(9).fill(1000) } }; },
+  });
   view();
   loadOptions();
   await new Promise(setImmediate);
@@ -162,6 +238,40 @@ test("bulk assignment enables 9,000 leads for nine agents", async () => {
   assert.deepEqual(posts[0].payload.agents, agents.map(agent => agent.id));
   quantity(view()).props.onChange({ target: { value: "9001" } });
   assert.equal(find(view(), node => node.type === "button").props.disabled, true);
+});
+
+test("bulk assignment restores its options after a failed load without submitting any leads", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let requestCount = 0;
+  const { view, loadOptions } = bulkAssignmentHarness({
+    async get(_url, config) {
+      assert.equal(config.timeout, 30_000);
+      if (++requestCount <= 2) throw Object.assign(new Error("Unavailable"), { isAxiosError: true, response: { status: 503 } });
+      return { data: { sources: [{ _id: "Fixture", count: 900 }], agents: [{ id: "agent-1", name: "Fixture agent" }] } };
+    },
+    async post() { assert.fail("Reloading options must not send assignments"); },
+  });
+  const assignButton = tree => find(tree, node => node.type === "button" && node.props.children === "Assign leads");
+  assert.match(renderToStaticMarkup(view()), /Loading lead sources and agents/);
+  t.after(loadOptions());
+  await new Promise(setImmediate);
+  assert.match(renderToStaticMarkup(view()), /Retrying automatically/);
+  assert.equal(assignButton(view()).props.disabled, true);
+  find(view(), node => node.type === "form").props.onSubmit({ preventDefault() {} });
+  t.mock.timers.tick(5000);
+  await new Promise(setImmediate);
+  assert.equal(requestCount, 2);
+  t.mock.timers.tick(9999);
+  assert.equal(requestCount, 2);
+  t.mock.timers.tick(1);
+  await new Promise(setImmediate);
+  assert.equal(requestCount, 3);
+  const recovered = view();
+  assert.doesNotMatch(renderToStaticMarkup(recovered), /Retrying automatically/);
+  assert.match(renderToStaticMarkup(recovered), /Fixture · 900/);
+  find(recovered, node => node.type === "input" && node.props.type === "checkbox").props.onChange({ target: { checked: true } });
+  assert.equal(assignButton(view()).props.disabled, false);
+  assert.equal(assignButton(view(1)).props.disabled, true);
 });
 
 test("lead CSV accepts the Email ID heading", async () => {
