@@ -7,8 +7,8 @@ import { AssignmentSelect, type AssignmentAgent } from "./UserAssignments";
 type Row = { id: string; leadId: string; name?: string; phone: string; assignedTo: string | null };
 type Page = { rows: Row[]; agents: AssignmentAgent[]; total: number; limit: number; desk?: CountryDesk };
 
-export default function TeamLeadAssignments({ initialSearch, onSaved, desk, version = 0 }: {
-  initialSearch: string; onSaved: () => void; desk?: CountryDesk; version?: number;
+export default function TeamLeadAssignments({ initialSearch, onSaved, desk, version = 0, maskedPhoneSearch = false }: {
+  initialSearch: string; onSaved: () => void; desk?: CountryDesk; version?: number; maskedPhoneSearch?: boolean;
 }) {
   const [input, setInput] = useState(initialSearch);
   const [search, setSearch] = useState(initialSearch);
@@ -37,7 +37,7 @@ export default function TeamLeadAssignments({ initialSearch, onSaved, desk, vers
   return <section id="team-lead-assignments" className={cardClass + " scroll-mt-4"} aria-labelledby="team-lead-assignment-title">
     <h2 id="team-lead-assignment-title" className="text-lg font-semibold">{desk ? "Transfer leads" : "Team lead assignments"}</h2>
     <form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); setPage(1); setSearch(input.trim()); }}>
-      <label>Search leads<input className={fieldClass} maxLength={80} value={input} placeholder="Name, phone or lead ID" onChange={e => setInput(e.target.value)} /></label>
+      <label>Search leads<input className={fieldClass} maxLength={80} value={input} placeholder={maskedPhoneSearch ? "Name, lead ID or last 5 digits" : "Name, phone or lead ID"} onChange={e => setInput(e.target.value)} /></label>
       <button className={secondaryClass}>Search</button>
       <label>Assigned to<select className={fieldClass} value={agent} onChange={e => { setAgent(e.target.value); setPage(1); }}>
         <option value="">All leads</option><option value="unassigned">Unassigned</option>

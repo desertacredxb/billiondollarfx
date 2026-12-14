@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import api from "../../lib/apiClient";
+import { canAccessAdminPath, type AdminSession } from "../../lib/adminAccess";
 import { cardClass, countryDesks, crmApi, crmError, secondaryClass, type CountryDesk, type CrmDesk } from "../../lib/crm";
 
 const desks: { key: CrmDesk; title: string; href: string }[] = [
@@ -14,9 +15,11 @@ const desks: { key: CrmDesk; title: string; href: string }[] = [
 const number = new Intl.NumberFormat("en-GB");
 type Stock = { desk: CrmDesk; total: number; available: number };
 
-export function CrmDeskNav({ current }: { current: CrmDesk }) {
+export function CrmDeskNav({ current, session }: { current: CrmDesk; session: AdminSession | null }) {
+  const allowed = desks.filter(desk => session && canAccessAdminPath(session, desk.href));
+  if (allowed.length < 2) return null;
   return <nav aria-label="Country CRM" className="flex flex-wrap gap-2">
-    {desks.map(({ key, title, href }) => <Link key={key} href={href} aria-current={key === current ? "page" : undefined}
+    {allowed.map(({ key, title, href }) => <Link key={key} href={href} aria-current={key === current ? "page" : undefined}
       className={secondaryClass + (key === current ? " border-[#d6b659] text-[#e8cc80]" : "")}>{title}</Link>)}
   </nav>;
 }

@@ -20,6 +20,7 @@ export const managerPermissions = {
   crm_sales_team: "CRM Team Sales · targets, deposits, FTDs and incentives",
   crm_sri_lanka_reports: "CRM Sri Lanka · read-only calling and sales reports",
   crm_sri_lanka_assign: "CRM Sri Lanka · assign and transfer leads",
+  crm_sri_lanka_lead_data: "CRM Sri Lanka · Data Bank, uploads and distribution",
   portal_approval: "Approve client portal sign-in",
   trading_approval: "Approve client KYC and trading verification",
 } as const;
@@ -35,7 +36,8 @@ export function canAccessAdminPath(session: AdminSession, path: string) {
   if (session.role === "owner") return true;
   const [, section, page] = path.split(/[?#]/)[0].split("/");
   if (section === "crm" && page === "sri-lanka") return session.permissions.some(permission =>
-    permission === "crm_sri_lanka_reports" || permission === "crm_sri_lanka_assign");
+    permission === "crm_sri_lanka_reports" || permission === "crm_sri_lanka_assign" || permission === "crm_sri_lanka_lead_data");
+  if (section === "crm" && page === "indonesia") return false;
   if (section === "IB" && session.permissions.includes("ib_approval")) return true;
   if (section === "users" && session.permissions.includes("client_balances")) return true;
   if (section === "crm" && (session.permissions.includes("crm_view") || session.permissions.includes("crm_team"))) return true;

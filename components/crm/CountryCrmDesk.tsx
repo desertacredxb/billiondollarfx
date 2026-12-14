@@ -38,8 +38,10 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
   const sriLanka = country === "sri_lanka";
   const canReport = owner || (sriLanka && session?.permissions.includes("crm_sri_lanka_reports"));
   const canAssign = sriLanka && (owner || session?.permissions.includes("crm_sri_lanka_assign"));
+  const canManageData = owner || (sriLanka && session?.permissions.includes("crm_sri_lanka_lead_data"));
   const deskApi = crmApi + "/" + slug;
-  const [desk, setDesk] = useState<Desk | null>(null);
+  const [loadedDesk, setDesk] = useState<(Desk & { country: CountryDesk }) | null>(null);
+  const desk = loadedDesk?.country === country ? loadedDesk : null;
   const [overview, setOverview] = useState<Overview | null>(null);
   const { day, setDay, today } = useDubaiCallingDate();
   const [checkedAt, setCheckedAt] = useState("");
@@ -55,6 +57,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [deskError, setDeskError] = useState("");
   const [imported, setImported] = useState<ImportResult | null>(null);
   const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
   const agent = desk?.agents.find(item => item.id === agentId);
@@ -91,17 +94,18 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
   }, [canReport, session?.email, country, day, today, name, refresh]);
 
   useEffect(() => {
-    if (!owner) return;
+    if (!canManageData) return;
     const request = new AbortController();
-    api.get<Desk>(deskApi, { params: { page, search }, signal: request.signal }).then(({ data }) => {
+    setDeskError("");
+    api.get<Desk>(deskApi, { params: { page, search }, signal: request.signal, timeout: 30_000 }).then(({ data }) => {
       if (request.signal.aborted) return;
-      setDesk(data);
+      setDesk({ ...data, country });
       setAgentId(current => data.agents.some(item => item.id === current) ? current : data.agents.find(item => item.inDesk)?.id || "");
     }).catch(reason => {
-      if (!request.signal.aborted) setError(crmError(reason, "The " + name + " desk could not load."));
+      if (!request.signal.aborted) setDeskError(crmError(reason, "The " + name + " Data Bank could not load."));
     });
     return () => request.abort();
-  }, [owner, session?.email, deskApi, name, page, search, refresh]);
+  }, [canManageData, session?.email, country, deskApi, name, page, search, refresh]);
 
   async function moveAgent() {
     if (!agent) return;
@@ -120,7 +124,8 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
   }
 
   async function upload() {
-    if (!file || (recipient !== "bank" && !desk?.agents.some(item => item.id === recipient && item.inDesk))) return;
+    const target = owner ? recipient : "bank";
+    if (!file || (target !== "bank" && !desk?.agents.some(item => item.id === target && item.inDesk))) return;
     setBusy(true);
     setError("");
     setImported(null);
@@ -134,7 +139,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
       setProgress({ processed, total: leads.length });
       for (const rows of importBatches(leads, { maxRows: 1000, maxBytes: 400_000 })) {
         const form = new FormData();
-        form.set("agent", recipient);
+        form.set("agent", target);
         form.set("source", source);
         form.set("rows", JSON.stringify(rows.map(({ row, phone, name, email, note, doNotCall }) => ({ row, phone, name, email, note, doNotCall }))));
         const { data } = await api.post<ImportResult>(deskApi + "/import", form);
@@ -148,9 +153,11 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
         setProgress({ processed, total: leads.length });
         setImported({ ...totals });
       }
-      if (recipient === "bank") {
-        const { data } = await api.post<{ assigned: number }>(deskApi + "/distribute");
-        setNotice(data.assigned ? data.assigned.toLocaleString() + " leads queued for " + name + " agents." : "Import complete. Leads are ready in the " + name + " Data Bank.");
+      if (target === "bank" && owner) {
+        const assigned = await distributeAvailableLeads();
+        if (!assigned) setNotice("Import complete. Leads are ready in the " + name + " Data Bank.");
+      } else if (target === "bank") {
+        setNotice("Import complete. Leads are ready in the " + name + " Data Bank.");
       }
       setPage(1);
     } catch (reason) {
@@ -161,7 +168,27 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
     }
   }
 
-  if (!canReport && !canAssign) return <p className="text-sm text-slate-300">Access to the {name} desk is required.</p>;
+  async function distributeAvailableLeads() {
+    const { data } = await api.post<{ assigned: number; busy?: boolean }>(deskApi + "/distribute");
+    setNotice(data.busy ? "Automatic assignment is running." : data.assigned ? data.assigned.toLocaleString() + " leads queued for " + name + " agents." : "No leads were assigned. Check the available leads and agent queues.");
+    return data.assigned;
+  }
+
+  async function distribute() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await distributeAvailableLeads();
+      refreshDesk();
+    } catch (reason) {
+      setError(crmError(reason, "Lead distribution could not run."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!canReport && !canAssign && !canManageData) return <p className="text-sm text-slate-300">Access to the {name} desk is required.</p>;
 
   return <div className="mx-auto max-w-[1450px] space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -173,7 +200,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
         <button type="button" onClick={refreshDesk} aria-label="Refresh CRM report" className={secondaryClass}><RefreshCw size={18} /></button>
       </div>}
     </header>
-    {owner && <CrmDeskNav current={country} />}
+    <CrmDeskNav current={country} session={session} />
     {canReport && <>
       {calling ? <>
         <CallingProgress agents={agents} activityAgents={calling.agents} target={calling.target} desk={country} team />
@@ -186,17 +213,18 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
     </>}
     {canAssign && <>
       <LeadDistribution version={refresh} desk={country} onSave={refreshDesk} />
-      <TeamLeadAssignments initialSearch="" version={refresh} desk={country} onSaved={refreshDesk} />
+      <TeamLeadAssignments initialSearch="" version={refresh} desk={country} maskedPhoneSearch={!owner} onSaved={refreshDesk} />
     </>}
-    {owner && <>
-    <section id="team-data" className={cardClass + " scroll-mt-20"} aria-labelledby="desk-team-data">
+    {canManageData && <>
+    {owner && <section id="team-data" className={cardClass + " scroll-mt-20"} aria-labelledby="desk-team-data">
       <h2 id="desk-team-data" className="text-lg font-semibold">Team Data Bank</h2>
       <TeamDataBanks version={refresh} />
-    </section>
+    </section>}
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+    {deskError && <p role="alert" className="text-sm text-amber-200">{deskError} <button type="button" className="underline" onClick={refreshDesk}>Retry loading Data Bank</button></p>}
     {notice && <p role="status" className="text-sm text-emerald-300">{notice}</p>}
     {desk ? <>
-      <section className={cardClass} aria-labelledby="desk-agent">
+      {owner && <section className={cardClass} aria-labelledby="desk-agent">
         <h2 id="desk-agent" className="text-lg font-semibold">Desk agent</h2>
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <label className="text-sm">Agent
@@ -210,22 +238,25 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
         </div>
         {agent && <p className="mt-2 text-sm text-slate-300">{agent.oldLeads.toLocaleString()} previous lead assignments to release. Lead records and call history stay in CRM.</p>}
         <p className="mt-2 text-sm text-slate-300">Agents on this desk receive new work from the {name} Data Bank.</p>
-      </section>
-      {!sriLanka && <LeadDistribution version={refresh} desk={country} onSave={refreshDesk} />}
-      <section className={cardClass} aria-labelledby="desk-import">
-        <h2 id="desk-import" className="text-lg font-semibold">Import {name} leads</h2>
+      </section>}
+      {owner && !sriLanka && <LeadDistribution version={refresh} desk={country} onSave={refreshDesk} />}
+      <section id="crm-import" className={cardClass + " scroll-mt-20"} aria-labelledby="desk-import">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="desk-import" className="text-lg font-semibold">Import {name} leads</h2>
+          <button type="button" className={secondaryClass} disabled={busy || !desk.available} onClick={() => void distribute()}>Distribute available leads</button>
+        </div>
         <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void upload(); }}>
           <label className="text-sm">Lead source
             <select className={fieldClass + " mt-1"} value={source} disabled={busy} onChange={event => setSource(event.target.value)}>
               <option value="file">Excel / CSV</option><option value="whatsapp">WhatsApp marketing list</option>
             </select>
           </label>
-          <label className="text-sm">Assign to
+          {owner && <label className="text-sm">Assign to
             <select className={fieldClass + " mt-1"} value={recipient} disabled={busy} onChange={event => setRecipient(event.target.value)}>
               <option value="bank">{name} Data Bank</option>
               {desk.agents.filter(item => item.inDesk).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
-          </label>
+          </label>}
           <label className="text-sm">Lead file
             <input type="file" accept=".xlsx,.csv" className={fieldClass + " mt-1"} disabled={busy}
               onChange={event => setFile(event.target.files?.[0] || null)} />
@@ -239,11 +270,11 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
             <li key={index}>Row {row} · {reason}</li>)}</ul>}
         </div>}
       </section>
-      <section className={cardClass} aria-labelledby="desk-leads">
+      <section id={owner ? undefined : "team-data"} className={cardClass + " scroll-mt-20"} aria-labelledby="desk-leads">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 id="desk-leads" className="text-lg font-semibold">{name} leads <span className="text-sm font-normal text-slate-300">{desk.leads.total.toLocaleString()} · {desk.available?.toLocaleString() ?? "—"} available</span></h2>
+          <h2 id="desk-leads" className="text-lg font-semibold">{name} {owner ? "leads" : "Data Bank"} <span className="text-sm font-normal text-slate-300">{desk.leads.total.toLocaleString()} · {desk.available?.toLocaleString() ?? "—"} available</span></h2>
           <form className="flex items-end gap-2" onSubmit={event => { event.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}>
-            <label className="text-sm">Search leads<input value={searchInput} onChange={event => setSearchInput(event.target.value)} className={fieldClass + " mt-1"} /></label>
+            <label className="text-sm">Search leads<input value={searchInput} placeholder={owner ? undefined : "Name, lead ID or last 5 digits"} onChange={event => setSearchInput(event.target.value)} className={fieldClass + " mt-1"} /></label>
             <button className={secondaryClass}>Search</button>
           </form>
         </div>
@@ -254,10 +285,10 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
               <td className="p-2">{lead.name || lead.leadId}</td>
               <td className="space-y-1 p-2">
                 <div>{lead.phone}</div>
-                <MobileEditor existing={!!lead.phone?.trim()} onSave={async phone => {
+                {owner && <MobileEditor existing={!!lead.phone?.trim()} onSave={async phone => {
                   await api.patch(crmApi + "/leads/" + lead.id + "/mobile", { phone, previous: lead.phone?.trim() ? lead.phone : null });
                   refreshDesk();
-                }} />
+                }} />}
               </td>
               <td className="p-2">{lead.source}</td>
               <td className="p-2">{desk.agents.find(item => item.id === lead.assignedTo)?.name || "Unassigned"}</td>
@@ -270,7 +301,7 @@ export default function CountryCrmDesk({ country }: { country: CountryDesk }) {
           <button type="button" className={secondaryClass} disabled={page * desk.leads.limit >= desk.leads.total} onClick={() => setPage(page + 1)}>Next</button>
         </nav>}
       </section>
-    </> : !error && <p role="status" className="text-sm text-slate-300">Loading {name} desk…</p>}
+    </> : !deskError && <p role="status" className="text-sm text-slate-300">Loading {name} desk…</p>}
     </>}
   </div>;
 }

@@ -396,7 +396,12 @@ test("Sri Lanka report viewers and lead managers see their granted tools", async
     },
     "../../lib/adminSession": { useAdminSession: () => ({ role: "manager", permissions }) },
     "../../lib/useDubaiCallingDate": { useDubaiCallingDate: () => ({ day: "2026-12-12", today: "2026-12-12", setDay() {} }) },
-    "../../lib/apiClient": { async get(url, { params }) { requests.push({ url, params }); return { data: { ...params, target: 90, agents: [] } }; } },
+    "../../lib/apiClient": { async get(url, { params }) {
+      requests.push({ url, params });
+      if (url.endsWith("/sri-lanka")) return { data: { agents: [], available: 90,
+        leads: { rows: [{ id: "test-lead", leadId: "BDFX-STUB", status: "new", phone: "XXXXX50101" }], total: 1, limit: 50 } } };
+      return { data: { ...params, target: 90, agents: [] } };
+    } },
     "../../lib/crm": crm,
     "../../lib/crmImport": {},
     "./CallingProgress": { ...calling, CallingRefreshStatus: () => null },
@@ -423,6 +428,17 @@ test("Sri Lanka report viewers and lead managers see their granted tools", async
   assert.equal(find(managerView, node => node.type === LeadDistribution).props.desk, "sri_lanka");
   assert.equal(find(managerView, node => node.type === TeamLeadAssignments).props.desk, "sri_lanka");
   assert.doesNotMatch(renderToStaticMarkup(managerView), /Team Data Bank|Desk agent|Import Sri Lanka leads/);
+  permissions.push("crm_sri_lanka_lead_data");
+  render("sri_lanka");
+  for (const effect of effects) effect();
+  await new Promise(setImmediate);
+  assert.equal(requests.at(-1).url, crm.crmApi + "/sri-lanka");
+  const operations = renderToStaticMarkup(render("sri_lanka"));
+  assert.match(operations, /Sri Lanka Data Bank/);
+  assert.match(operations, /Import Sri Lanka leads/);
+  assert.match(operations, /Distribute available leads/);
+  assert.match(operations, /XXXXX50101/);
+  assert.doesNotMatch(operations, /Desk agent|Correct mobile|Add mobile/);
   assert.match(renderToStaticMarkup(render("indonesia")), /Access to the Indonesia desk is required/);
 });
 
