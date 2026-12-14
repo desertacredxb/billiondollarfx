@@ -20,6 +20,7 @@ export default function StaffUsers() {
   const [name, setName] = useState(""), [email, setEmail] = useState("");
   const [permissions, setPermissions] = useState<AdminPermission[]>(["support", "enquiries"]);
   const [editing, setEditing] = useState<StaffUser | null>(null);
+  const [ftdEdit, setFtdEdit] = useState<{ id: string; previous: number; value: string } | null>(null);
   const [targets, setTargets] = useState(defaultTargets);
   const setAgentTargets = !editing && (!owner || (permissions.includes("crm") && !permissions.includes("crm_staff")));
   const load = useCallback(async () => {
@@ -46,6 +47,19 @@ export default function StaffUsers() {
       setMessage(result.data.message); reset(); await load();
     } catch (err) { setError(api.isAxiosError(err) ? err.response?.data?.message || "Unable to save this manager." : "Unable to save this manager."); }
     finally { setBusy(false); }
+  }
+  async function saveFtd(event: FormEvent) {
+    event.preventDefault();
+    if (!ftdEdit || busy) return;
+    setBusy(true); setMessage(""); setError("");
+    try {
+      const result = await api.patch(`${process.env.NEXT_PUBLIC_API_BASE}/api/staff/${ftdEdit.id}`, {
+        previousTarget: ftdEdit.previous, monthlyFtdTarget: Number(ftdEdit.value),
+      });
+      setMessage(result.data.message); setFtdEdit(null); await load();
+    } catch (err) {
+      setError(api.isAxiosError(err) ? err.response?.data?.message || "Unable to save the FTD target." : "Unable to save the FTD target.");
+    } finally { setBusy(false); }
   }
   async function toggle(user: StaffUser) {
     if (busy) return;
@@ -84,6 +98,15 @@ export default function StaffUsers() {
               ? user.crmTargets.sales.monthlyTarget + " monthly FTDs"
               : "USD " + (user.crmTargets.sales.monthlyTarget / 100).toLocaleString("en-GB") + " monthly deposit target")}
           </p>}
+          {owner && !archived && user.role === "manager" && user.permissions.includes("crm") && !user.permissions.includes("crm_staff") && user.crmTargets?.sales?.metric === "ftd" && (
+            ftdEdit?.id === user.id ? <form onSubmit={saveFtd} className="mt-3 flex flex-wrap items-end gap-3">
+              <label>Monthly FTD target<input autoFocus required type="number" min={1} step={1} className={fieldClass}
+                value={ftdEdit.value} onChange={event => setFtdEdit({ ...ftdEdit, value: event.target.value })} /></label>
+              <button disabled={busy} type="submit" className="rounded border px-3 py-2">Save target</button>
+              <button disabled={busy} type="button" onClick={() => setFtdEdit(null)}>Cancel</button>
+            </form> : <button type="button" disabled={busy} className="mt-2 rounded border border-slate-500 px-3 py-2 text-sm"
+              onClick={() => { const previous = user.crmTargets!.sales!.monthlyTarget; setFtdEdit({ id: user.id, previous, value: String(previous) }); }}>Edit FTD target</button>
+          )}
           {!owner && user.enabled && <details className="mt-3 rounded border border-slate-600 p-3">
             <summary className="cursor-pointer text-sm">{user.indiaVoiceDeskphone ? "Edit 9ance dialer" : "Add 9ance dialer"}</summary>
             <AgentDialerForm agent={user} onSave={() => { setMessage("9ance dialer saved for " + user.fullName + "."); void load(); }} />
