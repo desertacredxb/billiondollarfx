@@ -14,6 +14,8 @@ type Call = {
   stopTone?: () => void;
   rejected?: string;
   reportAttempt?: () => void;
+  savedAttempt?: Promise<void>;
+  dialRequest?: { phone: string; requestId: string };
   requestedHold?: boolean;
   providerTimeout?: ReturnType<typeof setTimeout>;
 };
@@ -72,6 +74,25 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
     setPhase("idle");
     setPlayBlocked(false);
     setMessage(text);
+  }
+
+  async function endCall(call: Call, text: string) {
+    // SIP has confirmed the call ended. Keep another dial disabled until its CRM reservation is closed.
+    call.invited = false;
+    if (!call.dialRequest) { finish(text); return; }
+    call.ending = true;
+    delete call.requestedHold;
+    call.stopTone?.();
+    delete call.stopTone;
+    setPhase("ending");
+    setMessage(text);
+    try {
+      await call.savedAttempt;
+      await api.post(crmApi + "/browser-dial/end", call.dialRequest, { timeout: 5000 });
+    } catch {
+      text += " CRM could not confirm redial is ready yet.";
+    }
+    if (attempt.current === call) finish(text);
   }
 
   function disconnect(text: string) {
@@ -171,7 +192,8 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
             (held ? "Resume declined. Call is still on hold." : "Hold declined. Call is still connected."));
         },
         onCallHangup() {
-          if (current() && attempt.current?.invited) finish(attempt.current.rejected || "Call ended.");
+          const call = attempt.current;
+          if (current() && call?.invited) void endCall(call, call.rejected || "Call ended.");
         },
       };
       setMessage("Connecting headset to 9ance…");
@@ -225,15 +247,16 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       const requestId = crypto.randomUUID();
       const { data } = await api.post<{ phone: string }>(crmApi + "/browser-dial", {
         ...target, sipUser: user, requestId,
-      }, { signal: call.controller.signal });
+      }, { signal: call.controller.signal, timeout: 20_000 });
       if (attempt.current !== call) return;
       if (!/^\+[1-9]\d{6,14}$/.test(data.phone)) throw new Error("Invalid assigned number.");
+      call.dialRequest = { phone: data.phone, requestId };
       if ("phone" in target) onBankChange?.();
       call.reportAttempt = () => {
         // SIP can report ringing, early media and an answer for the same attempt.
         delete call.reportAttempt;
-        const persist = () => api.post(crmApi + "/browser-dial/attempt", { phone: data.phone, requestId });
-        void persist().catch(persist).then(() => onBankChange?.()).catch(() => {
+        const persist = () => api.post(crmApi + "/browser-dial/attempt", { phone: data.phone, requestId }, { timeout: 5000 });
+        call.savedAttempt = persist().catch(persist).then(() => onBankChange?.()).catch(() => {
           setBankNotice("My Data Bank could not refresh this attempt. Save the lead remark to update it.");
         });
       };
@@ -256,7 +279,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
             }
           },
           onReject: ({ message }) => {
-            if (attempt.current !== call) return;
+            if (attempt.current !== call || !call.invited) return;
             if (message.statusCode !== undefined && [480, 486, 600, 603].includes(message.statusCode)) call.reportAttempt?.();
             call.rejected = "9ance ended the attempt (SIP " + message.statusCode + ").";
             setMessage(call.rejected);
