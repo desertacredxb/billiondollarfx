@@ -32,6 +32,7 @@ export default function AdminLogin() {
       const response = await authenticatedFetch(`${process.env.NEXT_PUBLIC_API_BASE}/api/auth/admin/${verifying ? "verify-code" : "request-code"}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(verifying ? { challengeId, code, newPassword } : { email, password, resetPassword }),
+        signal: AbortSignal.timeout(35_000),
       });
       if (response.status >= 500) {
         setMessage(signInUnavailable);
@@ -51,7 +52,7 @@ export default function AdminLogin() {
         router.replace(adminHome(data.user));
       }
     } catch (error) {
-      setMessage(error instanceof TypeError || error instanceof SyntaxError ? signInUnavailable
+      setMessage(error instanceof TypeError || error instanceof SyntaxError || (error instanceof DOMException && error.name === "TimeoutError") ? signInUnavailable
         : error instanceof Error ? error.message : "Unable to sign in.");
     }
     finally { setBusy(false); }

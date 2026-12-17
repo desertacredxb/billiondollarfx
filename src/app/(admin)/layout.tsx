@@ -39,13 +39,22 @@ export default function AdminDashboardLayout({
       clearAdminSession();
       router.replace("/admin-login");
     }
-    const monitor = monitorAdminActivity(signIn, () => window.location.reload());
     let pending: AbortController | undefined;
     let signedIn = false;
     let poll: number | undefined;
     let retry: number | undefined;
+    function reconnect() {
+      if (!active) return;
+      setVisibilityPending(true);
+      if (poll === undefined) {
+        window.clearTimeout(retry);
+        retry = window.setTimeout(verify, 5000);
+      }
+    }
+    const monitor = monitorAdminActivity(signIn, () => window.location.reload(), reconnect);
     async function verify() {
       if (pending || !active || (signedIn && document.hidden)) return;
+      if (monitor.checkExpiry() || !active) return;
       const request = new AbortController();
       pending = request;
       window.clearTimeout(retry);
@@ -60,6 +69,7 @@ export default function AdminDashboardLayout({
         if (!active) return;
         credentialChanged = workspaceCredential(window.location.pathname)?.token !== credential;
         if (credentialChanged) return;
+        if (monitor.checkExpiry() || !active) return;
         if (response.status === 401 || response.status === 403) {
           signIn();
           return;
@@ -67,15 +77,14 @@ export default function AdminDashboardLayout({
         if (!response.ok) throw new Error("Unable to check contact access");
         const data: AdminSession = await response.json();
         if (!active) return;
+        credentialChanged = workspaceCredential(window.location.pathname)?.token !== credential;
+        if (credentialChanged || monitor.checkExpiry() || !active) return;
         setVisibilityPending(false);
         setSession(old => old && JSON.stringify(old) === JSON.stringify(data) ? old : data);
         if (!signedIn && data.role === "manager") poll = window.setInterval(verify, 5000);
         signedIn = true;
       } catch {
-        if (active) {
-          setVisibilityPending(true);
-          if (poll === undefined) retry = window.setTimeout(verify, 5000);
-        }
+        reconnect();
       } finally {
         window.clearTimeout(deadline);
         pending = undefined;

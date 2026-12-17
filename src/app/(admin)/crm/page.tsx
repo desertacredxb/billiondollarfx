@@ -96,6 +96,7 @@ export default function CrmPage() {
   const advanceAfter = useRef<string | null>(null);
   const [countsCheckedAt, setCountsCheckedAt] = useState("");
   const [countsDelayed, setCountsDelayed] = useState(false);
+  const [checkInDelayed, setCheckInDelayed] = useState(false);
   const [openAssignment, setOpenAssignment] = useState(false);
   const delegateAssignments = session?.permissions?.includes("crm_assign") === true && !owner && !desk;
   const [assignmentSearch, setAssignmentSearch] = useState<string | null>(null);
@@ -207,10 +208,29 @@ export default function CrmPage() {
   useEffect(() => {
     if (session?.role !== "manager" || !session.permissions.includes("crm")) return;
     const controller = new AbortController();
-    api.post(crmApi + "/attendance/session", {}, { signal: controller.signal }).then(() => {
-      if (!controller.signal.aborted) setVersion(v => v + 1);
-    }).catch(() => { if (!controller.signal.aborted) setActionError("Your check-in could not be verified. Refresh the CRM."); });
-    return () => controller.abort();
+    let retryTimer: number | undefined;
+    let retryDelay = 5000;
+    async function checkIn() {
+      try {
+        await api.post(crmApi + "/attendance/session", {}, { signal: controller.signal, timeout: 20_000 });
+        if (controller.signal.aborted) return;
+        setCheckInDelayed(false);
+        setVersion(v => v + 1);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const status = api.isAxiosError(error) ? error.response?.status : null;
+        if (status === undefined || status === 408 || status === 429 || (status !== null && status >= 500)) {
+          setCheckInDelayed(true);
+          retryTimer = window.setTimeout(checkIn, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 30_000);
+        } else {
+          setCheckInDelayed(false);
+          setActionError("Your check-in could not be verified. Refresh the CRM.");
+        }
+      }
+    }
+    void checkIn();
+    return () => { controller.abort(); window.clearTimeout(retryTimer); };
   }, [session?.role, session?.email, session?.permissions]);
 
   useEffect(() => {
@@ -414,6 +434,7 @@ export default function CrmPage() {
       </div>}
       {!ibSection && notice && <p role="status" className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{notice}</p>}
       {!ibSection && countsDelayed && (!overview || overview.day !== day) && <p role="status" className="text-sm text-amber-200">Dialer totals could not be refreshed for this date.</p>}
+      {!ibSection && checkInDelayed && <p role="status" className="text-sm text-amber-200">Attendance check-in is delayed. Retrying automatically.</p>}
       {sipUser && <BrowserPhone key={[session?.email, sipUser, privateContacts].join(":")} user={sipUser} controls={headset} contactRevision={contactRevision} privateCalling={privateContacts} activeCallOnly={!!ibSection} onBankChange={refresh} />}
       {usesVoiger && !privateContacts && <VoigerPhone key={session?.email} controls={voiger} hidden={!!ibSection} />}
       {usesVoiger && privateContacts && !ibSection && <p role="status" className="text-sm text-amber-200">Private Voiger calling is awaiting provider setup.</p>}

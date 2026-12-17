@@ -1,5 +1,6 @@
 export const crmSessionKey = "crmSession";
 export const adminSessionRequestTimeout = 15_000;
+const crmIdleMs = 30 * 60_000;
 export type CrmSession = { token: string; expiresAt: number };
 type AdminCredential = CrmSession & { login: string };
 
@@ -49,7 +50,7 @@ export function workspaceCredential(pathname: string): CrmSession | null {
 }
 
 // Renewal starts with actual workspace input or an answered headset call.
-export function monitorAdminActivity(expired: () => void, changedLogin: () => void) {
+export function monitorAdminActivity(expired: () => void, changedLogin: () => void, recovering: () => void = () => {}) {
   const login = readAdminCredential()?.login;
   let expiryTimer: number, renewalTimer: number, lastSent = 0, lastInput = 0, sentInput = 0;
   let stopped = false;
@@ -57,21 +58,34 @@ export function monitorAdminActivity(expired: () => void, changedLogin: () => vo
 
   function checkExpiry() {
     window.clearTimeout(expiryTimer);
-    if (stopped) return;
-    const currentLogin = readAdminCredential()?.login;
-    if (currentLogin && currentLogin !== login) {
+    if (stopped) return false;
+    const admin = readAdminCredential();
+    if (admin && admin.login !== login) {
       stopped = true;
       changedLogin();
-      return;
+      return false;
     }
-    const session = workspaceCredential(window.location.pathname);
-    const remaining = (session?.expiresAt || 0) * 1000 - Date.now();
-    if (!currentLogin || remaining <= 0) {
-      stopped = true;
-      expired();
-      return;
+    const path = window.location.pathname;
+    const crm = isCrmWorkspace(path) ? readCrmSession() : null;
+    const now = Date.now();
+    const expiresAt = ((crm ?? admin)?.expiresAt || 0) * 1000;
+    if (admin && expiresAt > now) {
+      expiryTimer = window.setTimeout(checkExpiry, expiresAt - now);
+      return false;
     }
-    expiryTimer = window.setTimeout(checkExpiry, remaining);
+
+    // Pending activity must have happened while CRM access was still valid.
+    const recoveryUntil = Math.min((admin?.expiresAt || 0) * 1000, lastInput + crmIdleMs);
+    if (crm && lastInput > sentInput && lastInput < expiresAt && recoveryUntil > now) {
+      expiryTimer = window.setTimeout(checkExpiry, recoveryUntil - now);
+      if (!renewal) scheduleRenewal();
+      recovering();
+      return true;
+    }
+
+    stopped = true;
+    expired();
+    return false;
   }
 
   async function renew() {
@@ -128,8 +142,7 @@ export function monitorAdminActivity(expired: () => void, changedLogin: () => vo
   }
   function activity(event: Event) {
     if (event.type !== "crm:answered-call" && (!event.isTrusted || document.hidden)) return;
-    checkExpiry();
-    if (stopped) return;
+    if (checkExpiry() || stopped) return;
     lastInput = Date.now();
     if (!renewal) scheduleRenewal();
   }
