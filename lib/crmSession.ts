@@ -1,6 +1,8 @@
 export const crmSessionKey = "crmSession";
 export const adminSessionRequestTimeout = 15_000;
 const crmIdleMs = 30 * 60_000;
+const renewalInterval = 60_000;
+const renewalRetryInterval = 15_000;
 export type CrmSession = { token: string; expiresAt: number };
 type AdminCredential = CrmSession & { login: string; audience?: string };
 
@@ -59,7 +61,7 @@ export function isSameLoginRenewal(before: string, after: string | undefined, lo
 // Renewal starts with actual workspace input or an answered headset call.
 export function monitorAdminActivity(expired: () => void, changedLogin: () => void, recovering: () => void = () => {}) {
   const login = readAdminCredential()?.login;
-  let expiryTimer: number, renewalTimer: number, lastSent = 0, lastInput = 0, sentInput = 0;
+  let expiryTimer: number, renewalTimer: number, renewAfter = 0, lastInput = 0, sentInput = 0;
   let stopped = false;
   let renewal: AbortController | undefined;
 
@@ -107,7 +109,7 @@ export function monitorAdminActivity(expired: () => void, changedLogin: () => vo
     const request = new AbortController();
     renewal = request;
     const deadline = window.setTimeout(() => request.abort(), adminSessionRequestTimeout);
-    lastSent = now;
+    renewAfter = now + renewalRetryInterval;
     const activity = lastInput;
     try {
       const response = await fetch(process.env.NEXT_PUBLIC_API_BASE + path, {
@@ -135,6 +137,7 @@ export function monitorAdminActivity(expired: () => void, changedLogin: () => vo
       const crm = useAdmin ? result.crmSession : result;
       if (crm && crm.expiresAt > (readCrmSession()?.expiresAt ?? 0)) localStorage.setItem(crmSessionKey, JSON.stringify(crm));
       sentInput = activity;
+      renewAfter = now + renewalInterval;
       checkExpiry();
     } catch { /* Retry recent activity while the current session is still valid. */ }
     finally {
@@ -145,7 +148,7 @@ export function monitorAdminActivity(expired: () => void, changedLogin: () => vo
   }
   function scheduleRenewal() {
     window.clearTimeout(renewalTimer);
-    renewalTimer = window.setTimeout(renew, Math.max(0, lastSent + 15000 - Date.now()));
+    renewalTimer = window.setTimeout(renew, Math.max(0, renewAfter - Date.now()));
   }
   function activity(event: Event) {
     if (event.type !== "crm:answered-call" && (!event.isTrusted || document.hidden)) return;

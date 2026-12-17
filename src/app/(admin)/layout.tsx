@@ -2,12 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { adminSessionRequestTimeout, clearAdminSession, isSameLoginRenewal, monitorAdminActivity, readAdminCredential, workspaceCredential } from "../../../lib/crmSession";
+import { adminSessionRequestTimeout, clearAdminSession, isCrmWorkspace, isSameLoginRenewal, monitorAdminActivity, readAdminCredential, workspaceCredential } from "../../../lib/crmSession";
 import { AdminSessionContext } from "../../../lib/adminSession";
 import { adminHome, canAccessAdminPath, type AdminSession } from "../../../lib/adminAccess";
 import { Toaster } from "react-hot-toast";
 import Sidebar from "../../../components/AdminSidebar";
 import TopbarMobile from "../../../components/TopbarMobile";
+
+const checkInterval = 5000;
+const maxRetryDelay = 20_000;
+const recoveryGrace = 30_000;
 
 export default function AdminDashboardLayout({
   children,
@@ -16,7 +20,7 @@ export default function AdminDashboardLayout({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [session, setSession] = useState<AdminSession | null>(null);
-  const [visibilityPending, setVisibilityPending] = useState(false);
+  const [connection, setConnection] = useState<"ready" | "retrying" | "paused">("ready");
   const pathname = usePathname();
   const router = useRouter();
   const checkSession = useRef<(() => void) | null>(null);
@@ -42,18 +46,40 @@ export default function AdminDashboardLayout({
     let pending: AbortController | undefined;
     let signedIn = false;
     let interrupted = false;
-    let poll: number | undefined;
     let retry: number | undefined;
-    function reconnect() {
-      if (!active) return;
-      interrupted = true;
-      setVisibilityPending(true);
-      if (poll === undefined) {
-        window.clearTimeout(retry);
-        retry = window.setTimeout(verify, 5000);
-      }
+    let grace: number | undefined;
+    let retryDelay = checkInterval;
+
+    function scheduleVerification(delay: number) {
+      window.clearTimeout(retry);
+      retry = window.setTimeout(verify, delay);
     }
-    const monitor = monitorAdminActivity(signIn, () => window.location.reload(), reconnect);
+
+    function reconnect(mustVerify = false) {
+      if (!active) return;
+      if (interrupted && !mustVerify) return;
+      interrupted = true;
+      if (mustVerify || !signedIn || !isCrmWorkspace(window.location.pathname)) {
+        window.clearTimeout(grace);
+        setConnection("paused");
+        return;
+      }
+      setConnection("retrying");
+      grace = window.setTimeout(() => { if (active) setConnection("paused"); }, recoveryGrace);
+    }
+
+    function retryUnavailable() {
+      if (!active) return;
+      reconnect();
+      scheduleVerification(retryDelay);
+      retryDelay = Math.min(retryDelay * 2, maxRetryDelay);
+    }
+
+    const monitor = monitorAdminActivity(signIn, () => window.location.reload(), () => {
+      if (!active) return;
+      reconnect(true);
+      scheduleVerification(checkInterval);
+    });
     async function verify() {
       if (pending || !active || (signedIn && document.hidden)) return;
       if (monitor.checkExpiry() || !active) return;
@@ -76,7 +102,7 @@ export default function AdminDashboardLayout({
           return;
         }
         if (!response.ok) {
-          if (!credentialChanged) reconnect();
+          if (!credentialChanged) retryUnavailable();
           return;
         }
         const data: AdminSession = await response.json();
@@ -85,33 +111,32 @@ export default function AdminDashboardLayout({
         credentialChanged = latest !== credential;
         if (credentialChanged && !isSameLoginRenewal(credential, latest, login)) return;
         credentialChanged = false;
-        setVisibilityPending(false);
+        window.clearTimeout(grace);
+        retryDelay = checkInterval;
+        setConnection("ready");
         setSession(old => old && JSON.stringify(old) === JSON.stringify(data) ? old : data);
-        if (!signedIn && data.role === "manager") poll = window.setInterval(verify, 5000);
+        if (data.role === "manager") scheduleVerification(checkInterval);
         signedIn = true;
         if (interrupted) {
           interrupted = false;
           window.dispatchEvent(new Event("crm:session-restored"));
         }
       } catch {
-        reconnect();
+        retryUnavailable();
       } finally {
         window.clearTimeout(deadline);
         pending = undefined;
         if (credentialChanged && active) void verify();
       }
     }
-    checkSession.current = () => {
-      monitor.checkExpiry();
-      void verify();
-    };
+    checkSession.current = () => void verify();
     void verify();
     window.addEventListener("focus", verify);
     window.addEventListener("online", verify);
     document.addEventListener("visibilitychange", verify);
     return () => {
       active = false; checkSession.current = null; monitor.stop(); pending?.abort();
-      window.clearInterval(poll); window.clearTimeout(retry);
+      window.clearTimeout(retry); window.clearTimeout(grace);
       window.removeEventListener("focus", verify);
       window.removeEventListener("online", verify);
       document.removeEventListener("visibilitychange", verify);
@@ -121,18 +146,20 @@ export default function AdminDashboardLayout({
   useEffect(() => {
     if (session && !canAccessAdminPath(session, pathname)) router.replace(adminHome(session));
   }, [session, pathname, router]);
+  const retryButton = <button type="button" className="rounded border border-slate-600 px-3 py-2 text-sm" onClick={() => checkSession.current?.()}>Retry connection</button>;
+  const paused = connection === "paused" || (connection === "retrying" && !isCrmWorkspace(pathname));
   const sessionScreen = <main className="grid min-h-screen place-items-center bg-black p-6 text-center text-white">
-    {visibilityPending ? <div className="space-y-3">
-      <p role="status">Reconnecting to BDFX… Your session will be checked again automatically.</p>
-      <button type="button" className="rounded border border-slate-600 px-3 py-2 text-sm" onClick={() => checkSession.current?.()}>Retry connection</button>
+    {connection !== "ready" ? <div className="space-y-3">
+      <p role="status">Waiting for BDFX to confirm your session. We’ll retry automatically.</p>
+      {retryButton}
     </div> : <p role="status">Checking administrator session…</p>}
   </main>;
   if (!session || !canAccessAdminPath(session, pathname)) return sessionScreen;
 
   return (
     <AdminSessionContext.Provider value={session}>
-      {visibilityPending && sessionScreen}
-      <div hidden={visibilityPending} className={visibilityPending ? "hidden" : "flex h-screen bg-[#000000] text-white"}>
+      {paused && sessionScreen}
+      <div hidden={paused} className={paused ? "hidden" : "flex h-screen bg-[#000000] text-white"}>
       <Toaster position="top-right" />
       {/* Mobile Topbar */}
       <div className="md:hidden fixed top-0 left-0 right-0 z-30">
@@ -150,6 +177,10 @@ export default function AdminDashboardLayout({
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto pt-16 md:pt-0">
+        {connection === "retrying" && !paused && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-900 bg-amber-950 px-4 py-2 text-sm text-amber-100">
+          <p role="status">BDFX connection interrupted. Retrying automatically.</p>
+          {retryButton}
+        </div>}
         <main key={pathname === "/crm" ? "crm" : session.contactRevision || 0} className="p-6 min-h-screen">{children}</main>
       </div>
       </div>
