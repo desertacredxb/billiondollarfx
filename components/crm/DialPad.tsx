@@ -27,10 +27,11 @@ export default function DialPad({ browserDial, ready, hint }: { browserDial: Bro
   return <details className="mt-4 border-t border-slate-700 pt-3">
     <summary className="cursor-pointer font-semibold">Dial pad</summary>
     <form className="mt-4 max-w-xs space-y-3" onSubmit={event => { event.preventDefault(); void dial(); }}>
-      <label className="block text-sm">Phone number with country code
+      <label className="block text-sm">Phone number
         <input type="tel" className={fieldClass + " mt-1"} value={phone} maxLength={40} required disabled={busy} onChange={event => changePhone(event.target.value)} />
       </label>
-      <p className="text-sm text-slate-300">Dial any open number. New leads are saved in My leads. Existing leads keep their assigned agent.</p>
+      <p className="text-sm text-slate-300">Enter 10 digits for an Indian mobile. Include the country code for other numbers.</p>
+      <p className="text-sm text-slate-300">New leads are saved in My leads. Existing leads keep their assigned agent.</p>
       <div className="grid grid-cols-3 gap-2" aria-label="Phone keypad">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "0", "Backspace"].map(key =>
           <button key={key} type="button" className={secondaryClass} disabled={busy} onClick={() => changePhone(key === "Backspace" ? phone.slice(0, -1) : phone + key)}>{key}</button>)}
