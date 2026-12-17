@@ -869,14 +869,16 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   let sip, sent = 0, played = 0;
   const holdRequests = [];
   let failToSend = false;
+  let disconnects = 0;
   class FixturePhone {
     constructor(_server, options) { sip = this; assert.equal(options.userAgentOptions.authorizationUsername, "test-agent"); }
     async connect() {}
+    async disconnect() { disconnects++; }
     async register() { this.delegate.onRegistered(); }
-    async call(target, _options, request) {
+    async call(target, options, request) {
       assert.equal(target, "sip:12025550100@sip.rpdigitalphone.com");
       if (failToSend) throw new Error("SIP INVITE could not be sent");
-      sent++; this.events = request.requestDelegate; this.muted = false;
+      sent++; this.events = request.requestDelegate; this.bye = options.delegate.onBye; this.muted = false;
     }
     mute() { this.muted = true; }
     unmute() { this.muted = false; }
@@ -885,7 +887,7 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
     async unhold() { holdRequests.push("resume"); }
     async hangup() { this.delegate.onCallHangup(); }
   }
-  const attempts = [], reservations = [], ended = [];
+  const attempts = [], reservations = [], ended = [], dispositions = [];
   let releaseFirst;
   const transport = { post: async (path, body) => {
     if (path.endsWith("/browser-dial/attempt")) {
@@ -893,7 +895,9 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
       return { data: null };
     }
     if (path.endsWith("/browser-dial/end")) {
-      ended.push(body);
+      const { disposition, ...reservation } = body;
+      ended.push(reservation);
+      dispositions.push(disposition);
       if (ended.length === 1) await new Promise(resolve => { releaseFirst = resolve; });
       return { data: null };
     }
@@ -993,11 +997,12 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   await controls.current.dial({ leadId: "assigned" });
   // SIP.js terminates the session before delivering the final response to the request delegate.
   sip.delegate.onCallHangup();
-  sip.events.onReject({ message: { statusCode: 480 } });
+  sip.events.onReject({ message: { statusCode: 480, getHeaders: () => ['Q.850;cause=38;text="discard provider text"'] } });
   await new Promise(setImmediate);
-  assert.match(renderToStaticMarkup(render()), /9ance ended the attempt \(SIP 480\)/);
+  assert.match(renderToStaticMarkup(render()), /9ance ended the attempt \(SIP 480, Q.850 38\)/);
   assert.equal(attempts[2].requestId, reservations[2]);
   assert.deepEqual(ended[2], attempts[2]);
+  assert.deepEqual(dispositions[2], { kind: "sip_reject", sip: 480, q850: 38, sipAnswered: false, registrationLost: false });
   assert.equal(pad().ready, true);
 
   failToSend = true;
@@ -1005,6 +1010,33 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   assert.equal(attempts.length, 3);
   assert.deepEqual(ended[3], { phone: "+12025550100", requestId: reservations[3] });
   assert.equal(pad().ready, true);
+
+  failToSend = false;
+  await controls.current.dial({ leadId: "assigned" });
+  sip.delegate.onCallAnswered();
+  sip.delegate.onUnregistered();
+  assert.equal(disconnects, 0);
+  assert.match(renderToStaticMarkup(render()), /Connected/);
+  let acceptedBye = 0;
+  sip.bye({ request: { getHeaders: () => ['Q.850;cause=41;text="do not log"'] }, accept: async () => { acceptedBye++; } });
+  sip.delegate.onCallHangup();
+  await new Promise(setImmediate);
+  assert.equal(acceptedBye, 1);
+  assert.deepEqual(dispositions[4], { kind: "remote_hangup", q850: 41, sipAnswered: true, registrationLost: true });
+  assert.match(renderToStaticMarkup(render()), /Q.850 41.*Reconnect your headset/);
+  assert.equal(disconnects, 1);
+  assert.equal(pad().ready, false);
+
+  view = render();
+  find(view, node => node.type === "input").props.ref.current = { value: "test-only", focus() {} };
+  find(view, node => node.type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  await controls.current.dial({ leadId: "assigned" });
+  sip.delegate.onServerDisconnect();
+  await new Promise(setImmediate);
+  assert.deepEqual(dispositions[5], { kind: "transport_lost", sipAnswered: false, registrationLost: false });
+  assert.deepEqual(ended[5], { phone: "+12025550100", requestId: reservations[5] });
+  assert.match(renderToStaticMarkup(render()), /Connection to 9ance was lost/);
 });
 
 test("assignment delegates can open the team handover without losing their personal agent workspace", () => {
