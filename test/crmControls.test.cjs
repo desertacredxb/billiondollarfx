@@ -79,21 +79,27 @@ test("CRM retries a stalled session check and still requires valid server author
   const route = "/crm";
   const priorWindow = global.window, priorDocument = global.document;
   const handlers = new Map();
+  const restored = [];
   global.window = {
     location: { pathname: route }, setTimeout, clearTimeout, clearInterval,
     addEventListener: (name, handler) => handlers.set(name, handler),
     removeEventListener: name => handlers.delete(name),
+    dispatchEvent: event => restored.push(event.type),
   };
   global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
   t.after(() => { global.window = priorWindow; global.document = priorDocument; });
   let attempts = 0;
+  let token = "fixture";
   const owner = { role: "owner", email: "owner@example.invalid", permissions: [] };
   t.mock.method(global, "fetch", async (_url, { signal }) => {
     if (++attempts === 1) return new Promise((_resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     });
     if (attempts === 2 || attempts === 4) return { status: 503, ok: false };
-    if (attempts === 3 || attempts === 5) return { status: 200, ok: true, json: async () => owner };
+    if (attempts === 3 || attempts === 5) {
+      if (attempts === 5) token = "renewed";
+      return { status: 200, ok: true, json: async () => owner };
+    }
     return { status: 401, ok: false };
   });
   const state = [];
@@ -112,7 +118,8 @@ test("CRM retries a stalled session check and still requires valid server author
     "next/navigation": { usePathname: () => route, useRouter: () => ({ replace: path => navigations.push(path) }) },
     "../../../lib/crmSession": {
       adminSessionRequestTimeout: 15_000, clearAdminSession() { cleared += 1; },
-      readAdminCredential: () => ({ login: "test", token: "fixture" }), workspaceCredential: () => ({ token: "fixture" }),
+      readAdminCredential: () => ({ login: "test", token }), workspaceCredential: () => ({ token }),
+      isSameLoginRenewal: (before, after, login) => before === "fixture" && after === "renewed" && login === "test",
       monitorAdminActivity: () => ({ checkExpiry() {}, stop() {} }),
     },
     "../../../lib/adminSession": { AdminSessionContext: React.createContext(null) },
@@ -142,9 +149,11 @@ test("CRM retries a stalled session check and still requires valid server author
     assert.match(interrupted, /<main class="[^"]*min-h-screen[^"]*bg-black[^"]*">[\s\S]*?Reconnecting to BDFX/);
     assert.match(interrupted, /<div hidden="" class="hidden">[\s\S]*?Authorized CRM/);
     assert.equal(cleared, 0);
-    t.mock.timers.tick(5000);
+    handlers.get("online")();
     await new Promise(setImmediate);
     assert.doesNotMatch(view(), /Retry connection|class="hidden"/);
+    assert.deepEqual(restored, ["crm:session-restored", "crm:session-restored"]);
+    assert.equal(attempts, 5);
     handlers.get("focus")();
     await new Promise(setImmediate);
     assert.equal(cleared, 1);

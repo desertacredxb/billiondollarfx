@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { adminSessionRequestTimeout, clearAdminSession, monitorAdminActivity, readAdminCredential, workspaceCredential } from "../../../lib/crmSession";
+import { adminSessionRequestTimeout, clearAdminSession, isSameLoginRenewal, monitorAdminActivity, readAdminCredential, workspaceCredential } from "../../../lib/crmSession";
 import { AdminSessionContext } from "../../../lib/adminSession";
 import { adminHome, canAccessAdminPath, type AdminSession } from "../../../lib/adminAccess";
 import { Toaster } from "react-hot-toast";
@@ -41,10 +41,12 @@ export default function AdminDashboardLayout({
     }
     let pending: AbortController | undefined;
     let signedIn = false;
+    let interrupted = false;
     let poll: number | undefined;
     let retry: number | undefined;
     function reconnect() {
       if (!active) return;
+      interrupted = true;
       setVisibilityPending(true);
       if (poll === undefined) {
         window.clearTimeout(retry);
@@ -68,21 +70,29 @@ export default function AdminDashboardLayout({
         });
         if (!active) return;
         credentialChanged = workspaceCredential(window.location.pathname)?.token !== credential;
-        if (credentialChanged) return;
         if (monitor.checkExpiry() || !active) return;
         if (response.status === 401 || response.status === 403) {
-          signIn();
+          if (!credentialChanged) signIn();
           return;
         }
-        if (!response.ok) throw new Error("Unable to check contact access");
+        if (!response.ok) {
+          if (!credentialChanged) reconnect();
+          return;
+        }
         const data: AdminSession = await response.json();
-        if (!active) return;
-        credentialChanged = workspaceCredential(window.location.pathname)?.token !== credential;
-        if (credentialChanged || monitor.checkExpiry() || !active) return;
+        if (!active || monitor.checkExpiry() || readAdminCredential()?.login !== login) return;
+        const latest = workspaceCredential(window.location.pathname)?.token;
+        credentialChanged = latest !== credential;
+        if (credentialChanged && !isSameLoginRenewal(credential, latest, login)) return;
+        credentialChanged = false;
         setVisibilityPending(false);
         setSession(old => old && JSON.stringify(old) === JSON.stringify(data) ? old : data);
         if (!signedIn && data.role === "manager") poll = window.setInterval(verify, 5000);
         signedIn = true;
+        if (interrupted) {
+          interrupted = false;
+          window.dispatchEvent(new Event("crm:session-restored"));
+        }
       } catch {
         reconnect();
       } finally {
@@ -97,11 +107,13 @@ export default function AdminDashboardLayout({
     };
     void verify();
     window.addEventListener("focus", verify);
+    window.addEventListener("online", verify);
     document.addEventListener("visibilitychange", verify);
     return () => {
       active = false; checkSession.current = null; monitor.stop(); pending?.abort();
       window.clearInterval(poll); window.clearTimeout(retry);
       window.removeEventListener("focus", verify);
+      window.removeEventListener("online", verify);
       document.removeEventListener("visibilitychange", verify);
     };
   }, [router]);
