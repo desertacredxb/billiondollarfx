@@ -171,6 +171,15 @@ test("agent work queue offers email editing and explicit outcomes before advanci
   assert.doesNotMatch(view({ readOnly: true }), /Add email|Edit email|Save outcome/);
 });
 
+test("lead assignment includes a new desk agent whose dialer setup is pending", () => {
+  const view = renderToStaticMarkup(React.createElement(LeadDetails, {
+    lead: { ...lead, assignedTo: "current" }, owner: true, startAssignment: true, onClose() {}, onChange() {}, onSaved() {},
+    agents: [{ id: "current", name: "Current agent", dialerMapped: true }, { id: "new", name: "New agent", dialerMapped: false }],
+  }));
+  assert.match(view, /<option value="new">New agent<\/option>/);
+  assert.doesNotMatch(view, /<option value="current">/);
+});
+
 test("private CRM leads offer Add mobile for blanks and reserve corrections for owners", () => {
   const view = (phone, props = {}) => renderToStaticMarkup(React.createElement(LeadDetails, {
     lead: { ...lead, phone }, owner: false, privateContacts: true, browserDial() {}, onClose() {}, onChange() {}, onSaved() {}, ...props,
