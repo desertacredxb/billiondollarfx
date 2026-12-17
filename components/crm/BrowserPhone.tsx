@@ -193,7 +193,11 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
         },
         onCallHangup() {
           const call = attempt.current;
-          if (current() && call?.invited) void endCall(call, call.rejected || "Call ended.");
+          if (!current() || !call?.invited) return;
+          // SIP.js fires hangup before delivering the final rejection to the request delegate.
+          queueMicrotask(() => {
+            if (current() && attempt.current === call && call.invited) void endCall(call, call.rejected || "Call ended.");
+          });
         },
       };
       setMessage("Connecting headset to 9ance…");
@@ -279,17 +283,18 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
             }
           },
           onReject: ({ message }) => {
-            if (attempt.current !== call || !call.invited) return;
-            if (message.statusCode !== undefined && [480, 486, 600, 603].includes(message.statusCode)) call.reportAttempt?.();
-            call.rejected = "9ance ended the attempt (SIP " + message.statusCode + ").";
-            setMessage(call.rejected);
+            if (attempt.current !== call || !call.invited || call.ending) return;
+            const code = message.statusCode;
+            if (code !== undefined && [480, 486, 600, 603].includes(code)) call.reportAttempt?.();
+            call.rejected = code === undefined ? "9ance declined the call." : "9ance ended the attempt (SIP " + code + ").";
           },
         },
       });
     } catch (err) {
-      if (attempt.current !== call) return;
+      if (attempt.current !== call || call.ending) return;
       const text = crmError(err, "Could not start the call. Check the microphone and 9ance connection.");
-      finish(text);
+      if (call.dialRequest) await endCall(call, text);
+      else finish(text);
       throw new Error(text);
     }
   };

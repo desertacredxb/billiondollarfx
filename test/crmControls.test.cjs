@@ -868,12 +868,14 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   };
   let sip, sent = 0, played = 0;
   const holdRequests = [];
+  let failToSend = false;
   class FixturePhone {
     constructor(_server, options) { sip = this; assert.equal(options.userAgentOptions.authorizationUsername, "test-agent"); }
     async connect() {}
     async register() { this.delegate.onRegistered(); }
     async call(target, _options, request) {
       assert.equal(target, "sip:12025550100@sip.rpdigitalphone.com");
+      if (failToSend) throw new Error("SIP INVITE could not be sent");
       sent++; this.events = request.requestDelegate; this.muted = false;
     }
     mute() { this.muted = true; }
@@ -987,6 +989,22 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   await button("End call").props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(ended, attempts);
+
+  await controls.current.dial({ leadId: "assigned" });
+  // SIP.js terminates the session before delivering the final response to the request delegate.
+  sip.delegate.onCallHangup();
+  sip.events.onReject({ message: { statusCode: 480 } });
+  await new Promise(setImmediate);
+  assert.match(renderToStaticMarkup(render()), /9ance ended the attempt \(SIP 480\)/);
+  assert.equal(attempts[2].requestId, reservations[2]);
+  assert.deepEqual(ended[2], attempts[2]);
+  assert.equal(pad().ready, true);
+
+  failToSend = true;
+  await assert.rejects(controls.current.dial({ leadId: "assigned" }), /SIP INVITE could not be sent/);
+  assert.equal(attempts.length, 3);
+  assert.deepEqual(ended[3], { phone: "+12025550100", requestId: reservations[3] });
+  assert.equal(pad().ready, true);
 });
 
 test("assignment delegates can open the team handover without losing their personal agent workspace", () => {
