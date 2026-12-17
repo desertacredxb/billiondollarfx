@@ -7,10 +7,18 @@ import api from "../../lib/apiClient";
 import { buttonClass, cardClass, crmApi, crmError, fieldClass, requestPrivateCall, secondaryClass, type BrowserDial } from "../../lib/crm";
 
 const domain = "sip.rpdigitalphone.com";
+type CallEnd = {
+  kind: "sip_reject" | "remote_hangup" | "local_hangup" | "invite_failed" | "transport_lost";
+  sip?: number;
+  q850?: number;
+};
 type Call = {
   controller: AbortController;
   invited: boolean;
   ending?: boolean;
+  sipAnswered?: boolean;
+  registrationLost?: boolean;
+  end?: CallEnd;
   stopTone?: () => void;
   rejected?: string;
   reportAttempt?: () => void;
@@ -20,6 +28,14 @@ type Call = {
   providerTimeout?: ReturnType<typeof setTimeout>;
 };
 export type PhoneControls = { dial: BrowserDial };
+
+function q850Cause(reasons: string[]) {
+  for (const reason of reasons) {
+    const raw = /(?:^|,)\s*Q\.850\s*;\s*cause\s*=\s*(\d{1,3})\s*(?=[;,]|$)/i.exec(reason)?.[1];
+    const code = Number(raw);
+    if (code >= 1 && code <= 127) return code;
+  }
+}
 
 // Play local ringback only after the provider signals ringing. 183 with SDP carries provider audio.
 function ring(context: AudioContext) {
@@ -79,23 +95,31 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
   async function endCall(call: Call, text: string) {
     // SIP has confirmed the call ended. Keep another dial disabled until its CRM reservation is closed.
     call.invited = false;
-    if (!call.dialRequest) { finish(text); return; }
-    call.ending = true;
-    delete call.requestedHold;
-    call.stopTone?.();
-    delete call.stopTone;
-    setPhase("ending");
-    setMessage(text);
-    try {
-      await call.savedAttempt;
-      await api.post(crmApi + "/browser-dial/end", call.dialRequest, { timeout: 5000 });
-    } catch {
-      text += " CRM could not confirm redial is ready yet.";
+    if (call.dialRequest) {
+      call.ending = true;
+      delete call.requestedHold;
+      call.stopTone?.();
+      delete call.stopTone;
+      setPhase("ending");
+      setMessage(text);
+      try {
+        await call.savedAttempt;
+        await api.post(crmApi + "/browser-dial/end", {
+          ...call.dialRequest,
+          disposition: {
+            kind: "other", ...call.end, sipAnswered: call.sipAnswered === true, registrationLost: call.registrationLost === true,
+          },
+        }, { timeout: 5000 });
+      } catch {
+        text += " CRM could not confirm redial is ready yet.";
+      }
     }
-    if (attempt.current === call) finish(text);
+    if (attempt.current !== call) return;
+    if (call.registrationLost && !registered.current && phone.current) disconnect(text + " Reconnect your headset before calling again.");
+    else finish(text);
   }
 
-  function disconnect(text: string) {
+  function disconnect(text: string, transportLost = false) {
     lifecycle.current++;
     clearTimeout(registerTimeout.current);
     registered.current = false;
@@ -104,6 +128,14 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
     phone.current = null;
     if (old) { old.delegate = undefined; void old.disconnect().catch(() => {}); }
     setConnection("offline");
+    const call = attempt.current;
+    if (transportLost && call?.dialRequest) {
+      if (call.invited) {
+        call.end ??= { kind: "transport_lost" };
+        void endCall(call, text);
+      }
+      return;
+    }
     finish(text);
   }
 
@@ -160,8 +192,17 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
           setConnection("ready");
           if (!attempt.current) setMessage("Headset ready.");
         },
-        onUnregistered() { if (current()) disconnect("Headset registration ended. Reconnect to call."); },
-        onServerDisconnect() { if (current()) disconnect("Connection to 9ance was lost. Reconnect to call."); },
+        onUnregistered() {
+          if (!current()) return;
+          const call = attempt.current;
+          if (call?.sipAnswered) {
+            registered.current = false;
+            call.registrationLost = true;
+            return;
+          }
+          disconnect("Headset registration ended. Reconnect to call.");
+        },
+        onServerDisconnect() { if (current()) disconnect("Connection to 9ance was lost. Reconnect to call.", true); },
         onCallReceived() {
           const call = attempt.current;
           if (!current() || !privateCalling || !call?.providerTimeout || call.invited || call.ending) {
@@ -175,6 +216,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
         },
         onCallAnswered() {
           if (!current() || !attempt.current || attempt.current.ending) return;
+          attempt.current.sipAnswered = true;
           attempt.current.reportAttempt?.();
           attempt.current.stopTone?.();
           attempt.current.stopTone = undefined;
@@ -267,7 +309,17 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       call.invited = true;
       dialRevision.current = contactRevision;
       setMessage("Dialing " + data.phone);
-      await client.call("sip:" + data.phone.slice(1) + "@" + domain, { earlyMedia: true }, {
+      await client.call("sip:" + data.phone.slice(1) + "@" + domain, {
+        earlyMedia: true,
+        delegate: { onBye: bye => {
+          if (attempt.current === call && !call.ending) {
+            const q850 = q850Cause(bye.request.getHeaders("Reason"));
+            call.end = { kind: "remote_hangup", q850 };
+            if (q850 !== undefined && q850 !== 16) call.rejected = "9ance ended the call (Q.850 " + q850 + ").";
+          }
+          void bye.accept().catch(() => {});
+        } },
+      }, {
         requestDelegate: {
           onProgress: ({ message }) => {
             if (attempt.current !== call || call.ending) return;
@@ -285,16 +337,21 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
           onReject: ({ message }) => {
             if (attempt.current !== call || !call.invited || call.ending) return;
             const code = message.statusCode;
+            const q850 = q850Cause(message.getHeaders("Reason"));
+            call.end = { kind: "sip_reject", sip: code, q850 };
             if (code !== undefined && [480, 486, 600, 603].includes(code)) call.reportAttempt?.();
-            call.rejected = code === undefined ? "9ance declined the call." : "9ance ended the attempt (SIP " + code + ").";
+            const reason = [code === undefined ? "" : "SIP " + code, q850 === undefined ? "" : "Q.850 " + q850].filter(Boolean).join(", ");
+            call.rejected = reason ? "9ance ended the attempt (" + reason + ")." : "9ance declined the call.";
           },
         },
       });
     } catch (err) {
       if (attempt.current !== call || call.ending) return;
       const text = crmError(err, "Could not start the call. Check the microphone and 9ance connection.");
-      if (call.dialRequest) await endCall(call, text);
-      else finish(text);
+      if (call.dialRequest) {
+        call.end = { kind: "invite_failed" };
+        await endCall(call, text);
+      } else finish(text);
       throw new Error(text);
     }
   };
@@ -346,6 +403,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
     const call = attempt.current;
     if (!call || call.ending) return;
     if (!call.invited) { finish("Call cancelled."); return; }
+    call.end = { kind: "local_hangup" };
     call.ending = true;
     delete call.requestedHold;
     setPhase("ending");
@@ -361,7 +419,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
     <h2 className="font-semibold">9ance headset</h2>
     <audio ref={audio} autoPlay />
     {bankNotice && <p role="status" className="text-sm text-amber-200">{bankNotice}</p>}
-    {connection === "offline" && <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void connect(); }}>
+    {connection === "offline" && phase === "idle" && <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void connect(); }}>
       <label className="text-sm">SIP password for {user}
         <input ref={password} type="password" autoComplete="off" required maxLength={256} className={fieldClass + " mt-1 block"} />
       </label>
