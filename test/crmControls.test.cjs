@@ -848,10 +848,16 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
     async unhold() { holdRequests.push("resume"); }
     async hangup() { this.delegate.onCallHangup(); }
   }
-  const attempts = [], reservations = [];
+  const attempts = [], reservations = [], ended = [];
+  let releaseFirst;
   const transport = { post: async (path, body) => {
     if (path.endsWith("/browser-dial/attempt")) {
       attempts.push(body);
+      return { data: null };
+    }
+    if (path.endsWith("/browser-dial/end")) {
+      ended.push(body);
+      if (ended.length === 1) await new Promise(resolve => { releaseFirst = resolve; });
       return { data: null };
     }
     reservations.push(body.requestId);
@@ -929,6 +935,12 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   await button("Hold call").props.onClick();
   await button("End call").props.onClick();
   sip.delegate.onCallHold(true);
+  await new Promise(setImmediate);
+  assert.equal(pad().ready, false);
+  await assert.rejects(controls.current.dial({ leadId: "assigned" }), /Finish the current call/);
+  assert.deepEqual(ended, [attempts[0]]);
+  releaseFirst();
+  await new Promise(setImmediate);
   assert.match(renderToStaticMarkup(render()), /Call ended/);
   assert.equal(button("Unmute"), undefined);
   await controls.current.dial({ leadId: "assigned" });
@@ -938,6 +950,8 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   assert.ok(button("Mute"));
   assert.equal(button("Hold call").props.disabled, false);
   await button("End call").props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(ended, attempts);
 });
 
 test("assignment delegates can open the team handover without losing their personal agent workspace", () => {
