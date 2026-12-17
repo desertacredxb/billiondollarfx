@@ -49,7 +49,8 @@ export function workspaceCredential(pathname: string): CrmSession | null {
   return (isCrmWorkspace(pathname) ? readCrmSession() : null) ?? readAdminCredential();
 }
 
-export function isSameLoginRenewal(before: string, after: string | undefined, login: string) {
+export function isSameLoginRenewal(before: string, after: string | undefined, login: string | undefined) {
+  if (!login) return false;
   const previous = adminCredential(before);
   const current = adminCredential(after ?? null);
   return previous?.login === login && current?.login === login && previous.audience === current.audience;
