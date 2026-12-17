@@ -193,7 +193,7 @@ export default function LeadDetails({ lead, figures, owner, startAssignment = fa
         <label className="block text-sm">Assign to agent
           <select className={fieldClass + " mt-1"} required value={newAgent} onChange={e => setNewAgent(e.target.value)}>
             <option value="">Choose an agent</option>
-            {agents.filter(agent => agent.dialerMapped && agent.id !== lead.assignedTo).map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+            {agents.filter(agent => agent.id !== lead.assignedTo).map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
           </select>
         </label>
         <button className={buttonClass} disabled={busy || !newAgent}>Save assignment</button>
