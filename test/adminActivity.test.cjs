@@ -73,7 +73,7 @@ function browser(t, pathname) {
     now = end;
   }
   storeSession(admin(issuedAt + 7200), { token: "initial-crm", expiresAt: issuedAt + 1800 });
-  const watch = (expired, changedLogin) => { monitor = monitorAdminActivity(expired, changedLogin); return monitor; };
+  const watch = (...callbacks) => { monitor = monitorAdminActivity(...callbacks); return monitor; };
   return { advance, admin, storeSession, issuedAt, calls, watch };
 }
 
@@ -146,4 +146,41 @@ test("an active CRM session retries renewal after a request stalls", async t => 
   assert.equal(aborted, true);
   assert.equal(fixture.calls.length, 1);
   assert.ok(readCrmSession().expiresAt > fixture.issuedAt + 1800);
+});
+
+test("CRM keeps a recently active login while its old CRM token expires during an outage", async t => {
+  const fixture = browser(t, "/crm/sri-lanka");
+  const healthyFetch = global.fetch;
+  await fixture.advance(1_795_000);
+  let recovering = false;
+  const monitor = fixture.watch(() => assert.fail("Active CRM login expired"), () => assert.fail("Login changed"),
+    () => { recovering = true; });
+  global.fetch = async () => ({ status: 503, ok: false });
+  window.emit("keydown");
+  await fixture.advance(5000);
+  assert.equal(recovering, true);
+  assert.equal(monitor.checkExpiry(), true);
+  assert.equal(readCrmSession().token, "initial-crm");
+  assert.ok(readAdminCredential().expiresAt > Date.now() / 1000);
+
+  global.fetch = healthyFetch;
+  await fixture.advance(10_000);
+  assert.equal(fixture.calls.length, 1);
+  assert.equal(JSON.parse(fixture.calls[0].options.body).idleSeconds, 15);
+  assert.ok(readCrmSession().expiresAt > Date.now() / 1000);
+  assert.equal(monitor.checkExpiry(), false);
+});
+
+test("CRM recovery still signs out when the server denies the current administrator credential", async t => {
+  const fixture = browser(t, "/crm");
+  await fixture.advance(1_795_000);
+  let expired = 0;
+  fixture.watch(() => expired++, () => assert.fail("Login changed"));
+  global.fetch = async () => ({ status: 503, ok: false });
+  window.emit("pointerdown");
+  await fixture.advance(5000);
+  assert.equal(expired, 0);
+  global.fetch = async () => ({ status: 401, ok: false });
+  await fixture.advance(10_000);
+  assert.equal(expired, 1);
 });
