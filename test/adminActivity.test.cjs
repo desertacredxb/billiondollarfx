@@ -160,6 +160,21 @@ test("an active CRM session retries renewal after a request stalls", async t => 
   assert.ok(readCrmSession().expiresAt > fixture.issuedAt + 1800);
 });
 
+test("continued activity batches renewals and extends the session from the latest input", async t => {
+  const fixture = browser(t, "/crm");
+  fixture.watch(() => assert.fail("An active CRM session expired"), () => assert.fail("The login changed"));
+  window.emit("pointerdown");
+  await fixture.advance(0);
+  for (let count = 0; count < 5; count += 1) {
+    await fixture.advance(10_000);
+    window.emit("keydown");
+  }
+  assert.equal(fixture.calls.length, 1);
+  await fixture.advance(10_000);
+  assert.equal(fixture.calls.length, 2);
+  assert.equal(JSON.parse(fixture.calls[1].options.body).idleSeconds, 10);
+});
+
 test("CRM keeps a recently active login while its old CRM token expires during an outage", async t => {
   const fixture = browser(t, "/crm/sri-lanka");
   const healthyFetch = global.fetch;

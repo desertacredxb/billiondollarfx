@@ -74,14 +74,14 @@ test("CRM sign-in gives a retry message for an outage and preserves credential e
   assert.equal(requests, 3);
 });
 
-test("CRM retries a stalled session check and still requires valid server authorization", async t => {
+test("CRM recovers in place from transient session errors and pauses after sustained loss of verification", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const route = "/crm";
   const priorWindow = global.window, priorDocument = global.document;
   const handlers = new Map();
   const restored = [];
   global.window = {
-    location: { pathname: route }, setTimeout, clearTimeout, clearInterval,
+    location: { pathname: route }, setTimeout, clearTimeout,
     addEventListener: (name, handler) => handlers.set(name, handler),
     removeEventListener: name => handlers.delete(name),
     dispatchEvent: event => restored.push(event.type),
@@ -90,20 +90,20 @@ test("CRM retries a stalled session check and still requires valid server author
   t.after(() => { global.window = priorWindow; global.document = priorDocument; });
   let attempts = 0;
   let token = "fixture";
-  const owner = { role: "owner", email: "owner@example.invalid", permissions: [] };
+  const staff = { role: "manager", email: "staff@example.invalid", permissions: ["crm"] };
   t.mock.method(global, "fetch", async (_url, { signal }) => {
     if (++attempts === 1) return new Promise((_resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     });
-    if (attempts === 2 || attempts === 4) return { status: 503, ok: false };
-    if (attempts === 3 || attempts === 5) {
+    if ([2, 4, 6, 7, 8].includes(attempts)) return { status: 503, ok: false };
+    if ([3, 5, 9].includes(attempts)) {
       if (attempts === 5) token = "renewed";
-      return { status: 200, ok: true, json: async () => owner };
+      return { status: 200, ok: true, json: async () => staff };
     }
     return { status: 401, ok: false };
   });
   const state = [];
-  let cursor, install, cleared = 0;
+  let cursor, install, recoverExpired, cleared = 0;
   const navigations = [];
   const Layout = load("../src/app/(admin)/layout.tsx", {
     react: {
@@ -118,44 +118,61 @@ test("CRM retries a stalled session check and still requires valid server author
     "next/navigation": { usePathname: () => route, useRouter: () => ({ replace: path => navigations.push(path) }) },
     "../../../lib/crmSession": {
       adminSessionRequestTimeout: 15_000, clearAdminSession() { cleared += 1; },
+      isCrmWorkspace: pathname => pathname === route,
       readAdminCredential: () => ({ login: "test", token }), workspaceCredential: () => ({ token }),
       isSameLoginRenewal: (before, after, login) => before === "fixture" && after === "renewed" && login === "test",
-      monitorAdminActivity: () => ({ checkExpiry() {}, stop() {} }),
+      monitorAdminActivity(_signIn, _reload, recovering) {
+        recoverExpired = recovering;
+        return { checkExpiry() {}, stop() {} };
+      },
     },
     "../../../lib/adminSession": { AdminSessionContext: React.createContext(null) },
-    "../../../lib/adminAccess": { canAccessAdminPath: session => session.role === "owner" },
+    "../../../lib/adminAccess": { canAccessAdminPath: session => session.permissions.includes("crm") },
     "react-hot-toast": { Toaster: () => null },
     "../../../components/AdminSidebar": () => null,
     "../../../components/TopbarMobile": () => null,
   }).default;
   const view = () => { cursor = 0; return renderToStaticMarkup(Layout({ children: "Authorized CRM" })); };
+  const display = async (delay = 0) => {
+    if (delay) t.mock.timers.tick(delay);
+    await new Promise(setImmediate);
+    return view();
+  };
   assert.doesNotMatch(view(), /Authorized CRM/);
   const cleanup = install();
   try {
-    t.mock.timers.tick(15_000);
-    await new Promise(setImmediate);
-    assert.match(view(), /Reconnecting to BDFX/);
-    t.mock.timers.tick(5000);
-    await new Promise(setImmediate);
+    assert.match(await display(15_000), /Waiting for BDFX to confirm your session/);
+    await display(5000);
     assert.equal(attempts, 2);
     assert.equal(cleared, 0);
     assert.doesNotMatch(view(), /Authorized CRM/);
-    t.mock.timers.tick(5000);
-    await new Promise(setImmediate);
-    assert.match(view(), /Authorized CRM/);
-    handlers.get("focus")();
-    await new Promise(setImmediate);
-    const interrupted = view();
-    assert.match(interrupted, /<main class="[^"]*min-h-screen[^"]*bg-black[^"]*">[\s\S]*?Reconnecting to BDFX/);
-    assert.match(interrupted, /<div hidden="" class="hidden">[\s\S]*?Authorized CRM/);
+    assert.match(await display(10_000), /Authorized CRM/);
+    const interrupted = await display(5000);
+    assert.match(interrupted, /BDFX connection interrupted/);
+    assert.match(interrupted, /Authorized CRM/);
+    assert.doesNotMatch(interrupted, /hidden=""|Waiting for BDFX to confirm your session/);
     assert.equal(cleared, 0);
-    handlers.get("online")();
-    await new Promise(setImmediate);
-    assert.doesNotMatch(view(), /Retry connection|class="hidden"/);
+    assert.doesNotMatch(await display(5000), /Retry connection|hidden=""/);
     assert.deepEqual(restored, ["crm:session-restored", "crm:session-restored"]);
     assert.equal(attempts, 5);
+
+    await display(5000);
+    await display(5000);
+    await display(10_000);
+    assert.doesNotMatch(await display(14_999), /hidden=""/);
+    const paused = await display(1);
+    assert.match(paused, /Waiting for BDFX to confirm your session/);
+    assert.match(paused, /<div hidden="" class="hidden">[\s\S]*?Authorized CRM/);
+    assert.equal(attempts, 8);
+    assert.equal(cleared, 0);
+    handlers.get("online")();
+    assert.doesNotMatch(await display(), /Retry connection|hidden=""/);
+    assert.equal(attempts, 9);
+    recoverExpired();
+    assert.match(view(), /<div hidden="" class="hidden">[\s\S]*?Authorized CRM/);
+
     handlers.get("focus")();
-    await new Promise(setImmediate);
+    assert.doesNotMatch(await display(), /Authorized CRM/);
     assert.equal(cleared, 1);
     assert.deepEqual(navigations, ["/admin-login"]);
   } finally { cleanup(); }
