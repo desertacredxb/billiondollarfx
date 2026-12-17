@@ -2,15 +2,15 @@ export const crmSessionKey = "crmSession";
 export const adminSessionRequestTimeout = 15_000;
 const crmIdleMs = 30 * 60_000;
 export type CrmSession = { token: string; expiresAt: number };
-type AdminCredential = CrmSession & { login: string };
+type AdminCredential = CrmSession & { login: string; audience?: string };
 
 function adminCredential(token: string | null): AdminCredential | null {
   if (!token) return null;
   try {
     const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    const { sub, version, iat, exp } = JSON.parse(atob(payload));
+    const { sub, version, iat, exp, aud } = JSON.parse(atob(payload));
     if (typeof sub !== "string" || ![version, iat, exp].every(Number.isSafeInteger)) return null;
-    return { token, expiresAt: exp, login: JSON.stringify([sub, version, iat]) };
+    return { token, expiresAt: exp, login: JSON.stringify([sub, version, iat]), audience: aud };
   } catch { return null; }
 }
 
@@ -47,6 +47,13 @@ export function isCrmWorkspace(pathname: string) {
 
 export function workspaceCredential(pathname: string): CrmSession | null {
   return (isCrmWorkspace(pathname) ? readCrmSession() : null) ?? readAdminCredential();
+}
+
+export function isSameLoginRenewal(before: string, after: string | undefined, login: string | undefined) {
+  if (!login) return false;
+  const previous = adminCredential(before);
+  const current = adminCredential(after ?? null);
+  return previous?.login === login && current?.login === login && previous.audience === current.audience;
 }
 
 // Renewal starts with actual workspace input or an answered headset call.

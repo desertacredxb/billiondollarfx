@@ -9,7 +9,19 @@ const { outputText } = ts.transpileModule(readFileSync(require.resolve("../lib/c
 });
 const compiled = new Module("adminActivityTest");
 compiled._compile(outputText, "adminActivityTest.js");
-const { crmSessionKey, monitorAdminActivity, readAdminCredential, readCrmSession, workspaceCredential } = compiled.exports;
+const { crmSessionKey, isSameLoginRenewal, monitorAdminActivity, readAdminCredential, readCrmSession, workspaceCredential } = compiled.exports;
+
+test("session verification may reuse a response only for a renewal of the same login and scope", () => {
+  function token(overrides) {
+    const payload = Buffer.from(JSON.stringify({ sub: "staff", version: 2, iat: 100, exp: 300, aud: "crm", ...overrides })).toString("base64url");
+    return "fixture." + payload + ".signature";
+  }
+  const login = JSON.stringify(["staff", 2, 100]);
+  const first = token({});
+  assert.equal(isSameLoginRenewal(first, token({ exp: 400 }), login), true);
+  assert.equal(isSameLoginRenewal(first, token({ exp: 400, version: 3 }), login), false);
+  assert.equal(isSameLoginRenewal(first, token({ exp: 400, aud: "admin" }), login), false);
+});
 
 function browser(t, pathname) {
   let now = Date.parse("2026-12-09T08:00:00Z");

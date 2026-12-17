@@ -198,9 +198,11 @@ export default function CrmPage() {
     if (importing) return;
     const refreshVisible = () => { if (!document.hidden) setVersion(current => current + 1); };
     const timer = window.setInterval(refreshVisible, 60_000);
+    window.addEventListener("crm:session-restored", refreshVisible);
     document.addEventListener("visibilitychange", refreshVisible);
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener("crm:session-restored", refreshVisible);
       document.removeEventListener("visibilitychange", refreshVisible);
     };
   }, [importing]);
