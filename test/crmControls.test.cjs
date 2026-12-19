@@ -871,7 +871,13 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   let failToSend = false;
   let disconnects = 0;
   class FixturePhone {
-    constructor(_server, options) { sip = this; assert.equal(options.userAgentOptions.authorizationUsername, "test-agent"); }
+    constructor(server, options) {
+      sip = this;
+      assert.equal(options.userAgentOptions.authorizationUsername, "test-agent");
+      // Idle signalling during an answered call must keep the WebSocket open.
+      assert.deepEqual(options.userAgentOptions.transportOptions, { server, keepAliveInterval: 15 });
+      assert.equal(server, "wss://sip.rpdigitalphone.com:5000/ws");
+    }
     async connect() {}
     async disconnect() { disconnects++; }
     async register() { this.delegate.onRegistered(); }
@@ -1037,6 +1043,19 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   assert.deepEqual(dispositions[5], { kind: "transport_lost", sipAnswered: false, registrationLost: false });
   assert.deepEqual(ended[5], { phone: "+12025550100", requestId: reservations[5] });
   assert.match(renderToStaticMarkup(render()), /Connection to 9ance was lost/);
+});
+
+test("CRM headset dials Indian mobiles in 9ance domestic format and keeps other numbers international", () => {
+  const { sipDialTarget } = load("../components/crm/BrowserPhone.tsx", { react: {}, "../../lib/crm": crm, "./DialPad": () => null,
+    "../../lib/apiClient": {}, "sip.js/lib/platform/web": {} });
+  // 9ance rejected "sip:91…" with SIP 404 / Q.850 1 (unallocated number).
+  assert.equal(sipDialTarget("+919876543210"), "sip:09876543210@sip.rpdigitalphone.com");
+  assert.equal(sipDialTarget("+916000000000"), "sip:06000000000@sip.rpdigitalphone.com");
+  // Indian landlines/short numbers and other countries are left in their international digits.
+  assert.equal(sipDialTarget("+911123456789"), "sip:911123456789@sip.rpdigitalphone.com");
+  assert.equal(sipDialTarget("+9198765432101"), "sip:9198765432101@sip.rpdigitalphone.com");
+  assert.equal(sipDialTarget("+12025550100"), "sip:12025550100@sip.rpdigitalphone.com");
+  assert.equal(sipDialTarget("+447999283366"), "sip:447999283366@sip.rpdigitalphone.com");
 });
 
 test("assignment delegates can open the team handover without losing their personal agent workspace", () => {

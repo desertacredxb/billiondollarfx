@@ -7,6 +7,10 @@ import api from "../../lib/apiClient";
 import { buttonClass, cardClass, crmApi, crmError, fieldClass, requestPrivateCall, secondaryClass, type BrowserDial } from "../../lib/crm";
 
 const domain = "sip.rpdigitalphone.com";
+const server = "wss://" + domain + ":5000/ws";
+// An answered call sends no SIP for minutes, and an idle WebSocket can be closed by the network,
+// which ends the call. A double-CRLF keep-alive (RFC 5626) keeps the signalling connection open.
+const keepAliveSeconds = 15;
 type CallEnd = {
   kind: "sip_reject" | "remote_hangup" | "local_hangup" | "invite_failed" | "transport_lost";
   sip?: number;
@@ -28,6 +32,13 @@ type Call = {
   providerTimeout?: ReturnType<typeof setTimeout>;
 };
 export type PhoneControls = { dial: BrowserDial };
+
+// 9ance routes Indian mobiles in domestic format (0 + 10 digits), the same format it uses for agent
+// numbers and in its call reports. "91…" is rejected as an unallocated number (SIP 404, Q.850 1).
+export function sipDialTarget(phone: string) {
+  const local = /^\+91([6-9]\d{9})$/.exec(phone)?.[1];
+  return "sip:" + (local ? "0" + local : phone.slice(1)) + "@" + domain;
+}
 
 function q850Cause(reasons: string[]) {
   for (const reason of reasons) {
@@ -176,11 +187,14 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       if (!current()) return;
       const { SimpleUser } = await import("sip.js/lib/platform/web");
       if (!current() || !audio.current) return;
-      const client = new SimpleUser("wss://" + domain + ":5000/ws", {
+      const client = new SimpleUser(server, {
         aor: "sip:" + user + "@" + domain,
         media: { constraints: { audio: true, video: false }, remote: { audio: audio.current } },
         reconnectionAttempts: 0,
-        userAgentOptions: { authorizationUsername: user, authorizationPassword: secret, logBuiltinEnabled: false },
+        userAgentOptions: {
+          authorizationUsername: user, authorizationPassword: secret, logBuiltinEnabled: false,
+          transportOptions: { server, keepAliveInterval: keepAliveSeconds },
+        },
       });
       phone.current = client;
       client.delegate = {
@@ -309,7 +323,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       call.invited = true;
       dialRevision.current = contactRevision;
       setMessage("Dialing " + data.phone);
-      await client.call("sip:" + data.phone.slice(1) + "@" + domain, {
+      await client.call(sipDialTarget(data.phone), {
         earlyMedia: true,
         delegate: { onBye: bye => {
           if (attempt.current === call && !call.ending) {
