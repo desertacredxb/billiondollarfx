@@ -874,8 +874,8 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
     constructor(server, options) {
       sip = this;
       assert.equal(options.userAgentOptions.authorizationUsername, "test-agent");
-      // Idle signalling during an answered call must keep the WebSocket open.
-      assert.deepEqual(options.userAgentOptions.transportOptions, { server, keepAliveInterval: 15 });
+      // 9ance's WebSocket server is used with SIP.js defaults; a CRLF keep-alive stopped headsets connecting.
+      assert.equal(options.userAgentOptions.transportOptions, undefined);
       assert.equal(server, "wss://sip.rpdigitalphone.com:5000/ws");
     }
     async connect() {}
