@@ -33,6 +33,13 @@ type Call = {
 };
 export type PhoneControls = { dial: BrowserDial };
 
+// 9ance routes Indian mobiles in domestic format (0 + 10 digits), the same format it uses for agent
+// numbers and in its call reports. "91…" is rejected as an unallocated number (SIP 404, Q.850 1).
+export function sipDialTarget(phone: string) {
+  const local = /^\+91([6-9]\d{9})$/.exec(phone)?.[1];
+  return "sip:" + (local ? "0" + local : phone.slice(1)) + "@" + domain;
+}
+
 function q850Cause(reasons: string[]) {
   for (const reason of reasons) {
     const raw = /(?:^|,)\s*Q\.850\s*;\s*cause\s*=\s*(\d{1,3})\s*(?=[;,]|$)/i.exec(reason)?.[1];
@@ -316,7 +323,7 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       call.invited = true;
       dialRevision.current = contactRevision;
       setMessage("Dialing " + data.phone);
-      await client.call("sip:" + data.phone.slice(1) + "@" + domain, {
+      await client.call(sipDialTarget(data.phone), {
         earlyMedia: true,
         delegate: { onBye: bye => {
           if (attempt.current === call && !call.ending) {

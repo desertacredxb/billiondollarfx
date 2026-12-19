@@ -1045,6 +1045,19 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   assert.match(renderToStaticMarkup(render()), /Connection to 9ance was lost/);
 });
 
+test("CRM headset dials Indian mobiles in 9ance domestic format and keeps other numbers international", () => {
+  const { sipDialTarget } = load("../components/crm/BrowserPhone.tsx", { react: {}, "../../lib/crm": crm, "./DialPad": () => null,
+    "../../lib/apiClient": {}, "sip.js/lib/platform/web": {} });
+  // 9ance rejected "sip:91…" with SIP 404 / Q.850 1 (unallocated number).
+  assert.equal(sipDialTarget("+919876543210"), "sip:09876543210@sip.rpdigitalphone.com");
+  assert.equal(sipDialTarget("+916000000000"), "sip:06000000000@sip.rpdigitalphone.com");
+  // Indian landlines/short numbers and other countries are left in their international digits.
+  assert.equal(sipDialTarget("+911123456789"), "sip:911123456789@sip.rpdigitalphone.com");
+  assert.equal(sipDialTarget("+9198765432101"), "sip:9198765432101@sip.rpdigitalphone.com");
+  assert.equal(sipDialTarget("+12025550100"), "sip:12025550100@sip.rpdigitalphone.com");
+  assert.equal(sipDialTarget("+447999283366"), "sip:447999283366@sip.rpdigitalphone.com");
+});
+
 test("assignment delegates can open the team handover without losing their personal agent workspace", () => {
   for (const delegate of [true, false]) {
     const permissions = delegate ? ["crm", "crm_assign"] : ["crm"];
