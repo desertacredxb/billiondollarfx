@@ -7,6 +7,10 @@ import api from "../../lib/apiClient";
 import { buttonClass, cardClass, crmApi, crmError, fieldClass, requestPrivateCall, secondaryClass, type BrowserDial } from "../../lib/crm";
 
 const domain = "sip.rpdigitalphone.com";
+const server = "wss://" + domain + ":5000/ws";
+// An answered call sends no SIP for minutes, and an idle WebSocket can be closed by the network,
+// which ends the call. A double-CRLF keep-alive (RFC 5626) keeps the signalling connection open.
+const keepAliveSeconds = 15;
 type CallEnd = {
   kind: "sip_reject" | "remote_hangup" | "local_hangup" | "invite_failed" | "transport_lost";
   sip?: number;
@@ -176,11 +180,14 @@ export default function BrowserPhone({ user, controls, contactRevision = 0, acti
       if (!current()) return;
       const { SimpleUser } = await import("sip.js/lib/platform/web");
       if (!current() || !audio.current) return;
-      const client = new SimpleUser("wss://" + domain + ":5000/ws", {
+      const client = new SimpleUser(server, {
         aor: "sip:" + user + "@" + domain,
         media: { constraints: { audio: true, video: false }, remote: { audio: audio.current } },
         reconnectionAttempts: 0,
-        userAgentOptions: { authorizationUsername: user, authorizationPassword: secret, logBuiltinEnabled: false },
+        userAgentOptions: {
+          authorizationUsername: user, authorizationPassword: secret, logBuiltinEnabled: false,
+          transportOptions: { server, keepAliveInterval: keepAliveSeconds },
+        },
       });
       phone.current = client;
       client.delegate = {

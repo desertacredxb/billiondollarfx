@@ -871,7 +871,13 @@ test("CRM headset calls the authorized number once and advances only on SIP prog
   let failToSend = false;
   let disconnects = 0;
   class FixturePhone {
-    constructor(_server, options) { sip = this; assert.equal(options.userAgentOptions.authorizationUsername, "test-agent"); }
+    constructor(server, options) {
+      sip = this;
+      assert.equal(options.userAgentOptions.authorizationUsername, "test-agent");
+      // Idle signalling during an answered call must keep the WebSocket open.
+      assert.deepEqual(options.userAgentOptions.transportOptions, { server, keepAliveInterval: 15 });
+      assert.equal(server, "wss://sip.rpdigitalphone.com:5000/ws");
+    }
     async connect() {}
     async disconnect() { disconnects++; }
     async register() { this.delegate.onRegistered(); }
