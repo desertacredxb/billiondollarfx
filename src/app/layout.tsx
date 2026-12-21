@@ -80,7 +80,7 @@ export default function RootLayout({
 
       <body className={montserrat.className}>
         <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded focus:bg-white focus:p-3 focus:text-black">Skip to content</a>
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@type": "Organization", name: "Billion Dollar FX", url: SITE_ORIGIN, email: "support@billiondollarfx.com", telephone: "+447999283366" }).replace(/</g, "\\u003c") }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ "@context": "https://schema.org", "@type": "Organization", name: "Billion Dollar FX", url: SITE_ORIGIN, email: "support@billiondollarfx.com", telephone: "+447488888816" }).replace(/</g, "\\u003c") }} />
         <AOSWrapper><div id="main-content" tabIndex={-1}>{children}</div>
 
 
