@@ -54,7 +54,7 @@ export default function ContactPage() {
       <div className="mt-10 grid gap-10 lg:grid-cols-[1fr_2fr]">
         <aside className="space-y-6 text-slate-300">
           <div><h2 className="font-semibold text-white">Email support</h2><a className="mt-2 inline-block text-[#ffd700] break-all underline" href="mailto:support@billiondollarfx.com">support@billiondollarfx.com</a></div>
-          <div><h2 className="font-semibold text-white">Phone / WhatsApp</h2><a className="mt-2 inline-block text-[#ffd700] underline" href="tel:+447999283366">+44 7999 283366</a><a className="mt-2 block text-[#ffd700] underline" href="https://wa.me/447999283366" target="_blank" rel="noopener noreferrer">Open WhatsApp</a></div>
+          <div><h2 className="font-semibold text-white">Phone / WhatsApp</h2><a className="mt-2 inline-block text-[#ffd700] underline" href="tel:+447488888816">+44 7488 888816</a><a className="mt-2 block text-[#ffd700] underline" href="https://wa.me/447488888816" target="_blank" rel="noopener noreferrer">Open WhatsApp</a></div>
           <div><h2 className="font-semibold text-white">Postal address</h2><p className="mt-2">P.O. Box 838, Castries, Saint Lucia.</p></div>
           <div><h2 className="font-semibold text-white">Already a client?</h2><Link href="/support" className="mt-2 inline-block text-[#ffd700] underline">Open a support ticket</Link></div>
         </aside>

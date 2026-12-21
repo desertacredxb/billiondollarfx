@@ -97,7 +97,7 @@ export default function Footer() {
           <h3 className="font-bold text-white mb-2">Contact Info</h3>
           <ul className="text-gray-400 space-y-2">
             <li className="flex items-center gap-2">
-              <FaWhatsapp className="text-green-400" /> +447999283366
+              <FaWhatsapp className="text-green-400" /> +447488888816
             </li>
             <li className="flex items-center gap-2">
               <a href="mailto:support@billiondollarfx.com" className="flex min-w-0 max-w-full items-start gap-2 hover:text-white transition-colors">
