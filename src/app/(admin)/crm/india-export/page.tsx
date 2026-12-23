@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import api from "../../../../../lib/apiClient";
 import { useAdminSession } from "../../../../../lib/adminSession";
 import { buttonClass, cardClass, crmApi, crmError, secondaryClass } from "../../../../../lib/crm";
+import IndiaRemoval from "../../../../../components/crm/IndiaRemoval";
 import { createIndiaExport, sendToMondus, type ExportFile, type IndiaLead } from "../../../../../lib/indiaExport";
 
 const number = new Intl.NumberFormat("en-IN");
@@ -80,7 +81,7 @@ export default function IndiaExportPage() {
     <Link className="text-sm text-sky-300 underline" href="/crm#crm-import">Back to CRM imports</Link>
     <h1 className="text-2xl font-semibold">Export India leads</h1>
     <section className={cardClass}>
-      <p className="mb-3 text-sm">Makes one backup of every +91 lead, and Mondus Data Centre import files of up to 10,000 leads each. Nothing is changed or removed here. Leads marked Do not call back, registered clients, opened accounts and malformed numbers are kept in the backup only.</p>
+      <p className="mb-3 text-sm">Makes one backup of every +91 lead, and Mondus Data Centre import files of up to 10,000 leads each. This step changes and removes nothing. Leads marked Do not call back, registered clients, opened accounts and malformed numbers are kept in the backup only.</p>
       <button type="button" className={buttonClass} disabled={busy} onClick={prepare}>{busy ? "Preparing…" : "Prepare files"}</button>
       {message && <p role="status" className="mt-2 text-sm">{message}</p>}
     </section>
@@ -93,5 +94,6 @@ export default function IndiaExportPage() {
         <button type="button" className={secondaryClass} onClick={() => download(file)}>{saved.has(file.name) ? "✓ " : ""}{file.name} · {number.format(file.rows)}</button>
       </li>)}</ul>
     </section>)}
+    <IndiaRemoval />
   </main>;
 }
