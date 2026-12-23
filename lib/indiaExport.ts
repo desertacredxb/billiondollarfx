@@ -5,6 +5,15 @@ export type IndiaLead = {
 };
 export type ExportFile = { name: string; rows: number; parts: string[] };
 
+const MONDUS_ORIGIN = "https://portal.mondusgroup.com";
+
+// Hands the import files to the Mondus tab that opened this page. The browser delivers them to that site only.
+export function sendToMondus(target: Pick<Window, "closed" | "postMessage"> | null, files: ExportFile[]) {
+  if (!target || target.closed || !files.length) return false;
+  target.postMessage({ type: "bdfx-india-leads", files }, MONDUS_ORIGIN);
+  return true;
+}
+
 // The Mondus import refuses files over 10,000 rows or 10 MB.
 const MAX_ROWS = 10_000;
 const MAX_BYTES = 9_000_000;

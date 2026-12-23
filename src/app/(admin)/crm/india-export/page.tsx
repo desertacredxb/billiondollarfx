@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import api from "../../../../../lib/apiClient";
 import { useAdminSession } from "../../../../../lib/adminSession";
 import { buttonClass, cardClass, crmApi, crmError, secondaryClass } from "../../../../../lib/crm";
-import { createIndiaExport, type ExportFile, type IndiaLead } from "../../../../../lib/indiaExport";
+import { createIndiaExport, sendToMondus, type ExportFile, type IndiaLead } from "../../../../../lib/indiaExport";
 
 const number = new Intl.NumberFormat("en-IN");
 type Batch = { rows: IndiaLead[]; next: string | null; total?: number };
@@ -62,6 +62,13 @@ export default function IndiaExportPage() {
     }
   }
 
+  function send() {
+    if (!result) return;
+    setMessage(sendToMondus(window.opener, result.mondus)
+      ? "Sent. Go back to the Mondus tab to add the leads."
+      : "The Mondus tab is closed. Open this page again from Mondus: Data Centre, Lists & tools, Import from BDFX.");
+  }
+
   function download(file: ExportFile) {
     save(file);
     setSaved(names => new Set(names).add(file.name));
@@ -81,6 +88,7 @@ export default function IndiaExportPage() {
     {result && (result.backup.rows === 0 ? <p className={cardClass}>There are no +91 leads.</p> : <section className={cardClass}>
       <h2 className="text-lg font-semibold">{number.format(result.backup.rows)} leads · {number.format(result.moving)} for Mondus · {number.format(result.held)} kept back</h2>
       <p className="my-3 text-sm">These files contain customer phone numbers. Keep this page open until every file is downloaded.</p>
+      {result.mondus.length > 0 && typeof window !== "undefined" && window.opener && <button type="button" className={buttonClass + " mb-4"} onClick={send}>Send to Mondus</button>}
       <ul className="flex flex-wrap gap-3">{[result.backup, ...result.mondus].map(file => <li key={file.name}>
         <button type="button" className={secondaryClass} onClick={() => download(file)}>{saved.has(file.name) ? "✓ " : ""}{file.name} · {number.format(file.rows)}</button>
       </li>)}</ul>
