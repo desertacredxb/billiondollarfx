@@ -10,7 +10,7 @@ const load = name => {
   out._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, file);
   return out.exports;
 };
-const { createIndiaExport } = load("indiaExport");
+const { createIndiaExport, sendToMondus } = load("indiaExport");
 const { parseCsv } = load("crmImport");
 const lead = (n, extra = {}) => ({ leadId: "L" + n, phone: "+91" + (9000000000 + n), name: "Demo", email: "", source: "Ads", originalAgent: "",
   assignedTo: "", assignedAt: null, status: "new", outcome: "", outcomeAt: null, followUpAt: null, note: "", registeredAt: null, createdAt: null, hold: "", ...extra });
@@ -60,4 +60,21 @@ test("keeps quotes, commas and line breaks, fills required fields and disarms fo
 
 test("no leads makes no Mondus file", () => {
   assert.deepEqual(createIndiaExport().result().mondus, []);
+});
+
+test("sends the Mondus files, never the backup, and only to the Mondus portal", () => {
+  const out = createIndiaExport();
+  out.add([lead(1), lead(2, { hold: "Do not call back" })]);
+  const { mondus } = out.result();
+  const sent = [];
+  const tab = { closed: false, postMessage: (...args) => sent.push(args) };
+  assert.equal(sendToMondus(tab, mondus), true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][1], "https://portal.mondusgroup.com");
+  assert.deepEqual(sent[0][0], { type: "bdfx-india-leads", files: mondus });
+  assert.doesNotMatch(JSON.stringify(sent[0][0]), /9000000002/);
+  assert.equal(sendToMondus({ ...tab, closed: true }, mondus), false);
+  assert.equal(sendToMondus(null, mondus), false);
+  assert.equal(sendToMondus(tab, []), false);
+  assert.equal(sent.length, 1);
 });
